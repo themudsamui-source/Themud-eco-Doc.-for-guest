@@ -127,86 +127,137 @@ export const DEFAULT_CONFIRMATION_RULES: HotelPolicyItem[] = [
 export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
   hotelName: 'The Mud Eco Hotel',
   hotelSubtitle: 'เดอะ มัด อีโค โฮเทล',
-  address: 'เกาะสมุย สุราษฎร์ธานี 84320',
-  addressEn: 'Koh Samui, Surat Thani 84320, Thailand',
-  phone: '+66 62 061 2646',
-  email: 'themud.reservation@gmail.com',
+  address: '57 1 ตำบล อ่างทอง อำเภอเกาะสมุย สุราษฎร์ธานี 84140',
+  addressEn: '57 1, Ang Thong Subdistrict, Koh Samui District, Surat Thani 84140',
+  phone: '+66 (0) 77-960172 ',
+  email: 'themudsamui@gmail.com / themud.reservation@gmail.com',
   website: '',
-  logoDataUrl: '',
-  logoSizePx: 68,
-  logoAlignment: 'left',
+  logoDataUrl: '/assets/themud-logo.png',
+  logoSizePx: 98,
+  logoAlignment: 'center',
   fontScale: 100,
   hotelNameSizePx: 22,
   documentTitle: 'GUEST REGISTRATION CARD',
   documentSubtitle: 'ใบลงทะเบียนผู้เข้าพัก',
   confirmationTitle: 'RESERVATION CONFIRMATION',
   confirmationSubtitle: 'ใบยืนยันการจองห้องพัก',
-  languageMode: 'bilingual',
+  languageMode: 'en',
   showPassportField: true,
   showStaffVerifyLine: true,
   customInfoTitle: 'ข้อมูลการเข้าพักและบริการของโรงแรม',
   customInfoTitleEn: 'Hotel Information & Services',
   customInfoItems: [
     {
-      id: 'info-1',
+      id: 'info-1797248196479-ctm3',
       label: 'เวลาเช็คอิน / เช็คเอาท์',
       labelEn: 'Check-in / Check-out Time',
       value: 'เช็คอิน 14:00 น.  |  เช็คเอาท์ 12:00 น.',
-      valueEn: 'Check-in 14:00 hrs  |  Check-out 12:00 hrs',
+      valueEn: 'Check-in 14:00 PM - 21:00 PM  |  Check-out 12:00 hrs',
     },
     {
-      id: 'info-2',
+      id: 'info-1797248196479-yxlc',
       label: 'บริการอาหารเช้า',
       labelEn: 'Breakfast Hours',
-      value: '07:00 – 10:30 น. ณ ห้องอาหาร',
-      valueEn: '07:00 – 10:30 hrs at Main Restaurant',
+      value: '08:00 – 10:30 น. ณ ห้องอาหาร',
+      valueEn: '08:00 – 10:30 hrs at Main Restaurant',
     },
     {
-      id: 'info-3',
+      id: 'info-1797248196479-iyfw',
       label: 'Wi-Fi สำหรับผู้เข้าพัก',
       labelEn: 'Guest Wi-Fi Access',
-      value: 'เครือข่าย: TheMud_Guest  |  รหัสผ่าน: อยู่ที่ซองคีย์การ์ด',
-      valueEn: 'Network: TheMud_Guest  |  Password: On keycard sleeve',
+      value: 'The Mud / Passward : welovesamui',
+      valueEn: 'The Mud / Passward : welovesamui',
     },
   ],
   policiesTitle: 'กฎระเบียบและนโยบายการเข้าพัก',
   policiesTitleEn: 'Hotel Rules & Policies',
   policies: [
     {
-      id: 'pol-1',
-      title: 'เขตปลอดบุหรี่',
-      titleEn: 'Non-Smoking Policy',
+      id: 'pol-1797248196479-ytx9',
+      title: 'เวลาเช็คเอาท์',
+      titleEn: 'Check-out ',
       description:
-        'ห้องพักทุกห้องเป็นเขตปลอดบุหรี่ (รวมถึงบุหรี่ไฟฟ้า) หากตรวจพบกลิ่นหรือการสูบบุหรี่ภายในห้องพัก ทางโรงแรมขอสงวนสิทธิ์เรียกเก็บค่าปรับทำความสะอาด 3,000 บาท',
+        'กรุณาเช็คเอาท์ก่อนเวลา 12:00 น. และคืนกุญแจและคีย์การ์ดที่เคาน์เตอร์ต้อนรับ กรณีเช็คเอาท์ล่าช้าอาจมีค่าธรรมเนียมเพิ่มเติมตามอัตราที่โรงแรมกำหนด',
       descriptionEn:
-        'All rooms are strictly non-smoking (including e-cigarettes). A cleaning fee of 3,000 THB will be charged if smoking occurs inside the room.',
+        'Please check out before 12:00 hrs and return your key at reception. Late check-out is subject to availability and additional charges.',
     },
     {
-      id: 'pol-2',
-      title: 'เวลาเช็คเอาท์และการคืนคีย์การ์ด',
-      titleEn: 'Check-out & Keycard Return',
-      description:
-        'กรุณาเช็คเอาท์ก่อนเวลา 12:00 น. และคืนคีย์การ์ดที่เคาน์เตอร์ต้อนรับ กรณีเช็คเอาท์ล่าช้าอาจมีค่าธรรมเนียมเพิ่มเติมตามอัตราที่โรงแรมกำหนด',
-      descriptionEn:
-        'Please check out before 12:00 hrs and return your keycard at reception. Late check-out is subject to availability and additional charges.',
-    },
-    {
-      id: 'pol-3',
-      title: 'การอนุรักษ์สิ่งแวดล้อมและดูแลทรัพย์สิน',
-      titleEn: 'Eco Policy & Property Care',
-      description:
-        'โปรดช่วยกันปิดไฟและเครื่องปรับอากาศเมื่อไม่อยู่ในห้องพัก กรุณาเก็บของมีค่าในตู้นิรภัย และผู้เข้าพักยินยอมรับผิดชอบต่อความเสียหายของทรัพย์สินโรงแรมตามจริง',
-      descriptionEn:
-        'As an eco-friendly hotel, please switch off lights and A/C when leaving the room. Store valuables in the safe; guests are responsible for any property damage.',
-    },
-    {
-      id: 'pol-4',
+      id: 'pol-1797248196479-snqy',
       title: 'การคุ้มครองข้อมูลส่วนบุคคล (PDPA)',
       titleEn: 'Privacy & Data Protection',
       description:
         'ข้อมูลส่วนบุคคลของผู้เข้าพักจะถูกนำไปใช้เพื่อการลงทะเบียนเข้าพักตามกฎหมายโรงแรมและการให้บริการของทางโรงแรมเท่านั้น',
       descriptionEn:
         'Personal data collected is used solely for legal guest registration compliance and providing hospitality services during your stay.',
+    },
+    {
+      id: 'pol-1797248196479-x3xp',
+      title: '',
+      titleEn: '',
+      description:
+        'ห้ามสูบบุหรี่ภายในห้องพักหรือภายในอาคาร โปรดสูบบุหรี่ในพื้นที่กลางแจ้งหรือบริเวณที่จัดไว้ให้เท่านั้น ไม่อนุญาตให้สูบกัญชาในทุกพื้นที่ของโรงแรมรวมถึงภายในห้องพัก',
+      descriptionEn:
+        'No smoking inside the room or building. Please smoke outside or in designated smoking areas only. No cannabis/marijuana smoking is allowed anywhere on hotel premises or inside guest rooms.',
+    },
+    {
+      id: 'pol-1797248196479-imft',
+      title: '',
+      titleEn: '',
+      description: 'ไม่อนุญาตให้นำสัตว์เลี้ยงเข้าพัก',
+      descriptionEn: 'No pets allowed.',
+    },
+    {
+      id: 'pol-1797248196479-fjgf',
+      title: '',
+      titleEn: '',
+      description: 'ห้ามนำวัตถุไวไฟ วัตถุระเบิด หรือสารพิษเข้ามาในบริเวณโรงแรม',
+      descriptionEn:
+        'No flammable, explosive, or poisonous substances. Any flammable, explosive, or poisonous substances are not permitted on hotel property.',
+    },
+    {
+      id: 'pol-1797248196479-18yy',
+      title: '',
+      titleEn: '',
+      description:
+        'ห้ามกระทำการที่ผิดกฎหมายหรือเกี่ยวข้องกับอาชญากรรม เช่น การทะเลาะวิวาท การเล่นการพนัน การใช้ยาเสพติด หรือกิจกรรมอื่นใดที่ผิดกฎหมายภายในโรงแรม',
+      descriptionEn:
+        ' No Illegal or Criminal Activities: Fighting, gambling, using drugs, or other illegal activities are strictly not permitted in the hotel.',
+    },
+    {
+      id: 'pol-1797248196479-5vfu',
+      title: '',
+      titleEn: '',
+      description:
+        'หากเฟอร์นิเจอร์หรือทรัพย์สินของโรงแรมเกิดความเสียหาย ผู้เข้าพักจะต้องเป็น',
+      descriptionEn:
+        ' Guests will be charged for any damage to hotel furniture that they cause.',
+    },
+    {
+      id: 'pol-1797248196479-vd17',
+      title: '',
+      titleEn: '',
+      description:
+        'โปรดระมัดระวังไม่ให้เกิดคราบสกปรกบนผ้าปูที่นอนและผ้าห่ม หากพบรอยเปื้อนจากเลือด สารเคมี หรือคราบอื่น ๆ ผู้เข้าพักจะต้องชำระค่าปรับตามที่โรงแรมกำหนด',
+      descriptionEn:
+        'Do not make any stains on the bedsheets and blankets. Guests will be fined for blood, chemicals, or other stains on the bedsheets and blankets. ',
+    },
+    {
+      id: 'pol-1797248196479-y7jq',
+      title: '',
+      titleEn: '',
+      description:
+        'โปรดลดระดับเสียงหลังเวลา 21:00 น. และไม่อนุญาตให้ใช้ลำโพงบลูทูธ เพื่อป้องกันการรบกวนผู้เข้าพักท่านอื่น',
+      descriptionEn:
+        'Please keep noise to a minimum after 21:00 hrs. Bluetooth speakers are not allowed to avoid disturbing other guests.',
+    },
+    {
+      id: 'pol-1797248196479-h3wc',
+      title: '',
+      titleEn: '',
+      description:
+        'ที่พักแห่งนี้เป็นทรัพย์สินส่วนบุคคล สิ่งอำนวยความสะดวกภายในห้องพักไม่รวมอยู่ในราคาห้องพัก หากเกิดการสูญหายหรือเสียหาย ผู้เข้าพักจะต้องชำระค่าใช้จ่ายเพิ่มเติม ผู้เข้าพักมีหน้าที่ดูแลทรัพย์สินส่วนตัวและทรัพย์สินของโรงแรมตลอดระยะเวลาที่เข้าพัก โปรดตรวจสอบความเสียหายของทรัพย์สินภายในห้องพักทันทีเมื่อเข้าพัก',
+      descriptionEn:
+        'The property is privately owned, and management room amenities are not included in the room rate. Any loss or damage will incur additional charges. Guests are responsible for all belongings and room property during their stay. Please check for any damages upon arrival.\n',
     },
   ],
   confirmationRules: DEFAULT_CONFIRMATION_RULES,
