@@ -44,6 +44,8 @@ const FONT_SCALE_OPTIONS = [
   { value: 100, label: 'มาตรฐาน (100%)' },
   { value: 105, label: 'กลาง (105%)' },
   { value: 110, label: 'ใหญ่ (110%)' },
+  { value: 115, label: 'ใหญ่พิเศษ (115%)' },
+  { value: 120, label: 'ใหญ่มาก (120%)' },
 ];
 
 export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({

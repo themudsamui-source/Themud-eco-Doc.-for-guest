@@ -892,7 +892,7 @@ export default function App() {
 
           {/* Scaled A4 Sheet Container (Single or Batch) */}
           {activeBatchList ? (
-            <div className="flex flex-col items-center gap-6">
+            <div className="flex flex-col items-center gap-6 print-sheet-stack">
               {activeBatchList.map((batchGuest, idx) => (
                 <div
                   key={`${batchGuest.id}-${idx}`}
@@ -917,7 +917,7 @@ export default function App() {
               ))}
             </div>
           ) : (
-            <div className="flex justify-center">
+            <div className="flex justify-center print-sheet-stack">
               <div
                 className="a4-sheet-wrapper origin-top transition-transform duration-150"
                 style={{

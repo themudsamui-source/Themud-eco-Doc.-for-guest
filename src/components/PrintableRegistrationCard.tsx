@@ -1,4 +1,10 @@
-import React from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { DocumentMode, GuestRegistration, HotelSettings } from '../types/registration';
 import {
   calculateNights,
@@ -23,6 +29,97 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
   documentMode = 'registration',
   cardRef,
 }) => {
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [fitScale, setFitScale] = useState<number>(1);
+  const [availableHeightPx, setAvailableHeightPx] = useState<number>(0);
+
+  const setMergedSheetRef = useCallback(
+    (node: HTMLElement | null) => {
+      sheetRef.current = node;
+      if (typeof cardRef === 'function') {
+        cardRef(node);
+      } else if (cardRef && 'current' in cardRef) {
+        (cardRef as React.MutableRefObject<HTMLElement | null>).current = node;
+      }
+    },
+    [cardRef]
+  );
+
+  const recalculateFit = useCallback(() => {
+    const sheetEl = sheetRef.current;
+    const contentEl = contentRef.current;
+    if (!sheetEl || !contentEl) return;
+
+    const sheetStyle = window.getComputedStyle(sheetEl);
+    const padY =
+      (parseFloat(sheetStyle.paddingTop) || 0) +
+      (parseFloat(sheetStyle.paddingBottom) || 0);
+    const availH = sheetEl.clientHeight - padY;
+    if (availH <= 0) return;
+
+    // Reserve ~2.5% vertical buffer so print font-metric differences never clip the signature box
+    const targetH = availH * 0.975;
+
+    const prevWidth = contentEl.style.width;
+    const prevMinHeight = contentEl.style.minHeight;
+    const prevTransform = contentEl.style.transform;
+    const prevTransformOrigin = contentEl.style.transformOrigin;
+
+    contentEl.style.width = '100%';
+    contentEl.style.minHeight = 'auto';
+    contentEl.style.transform = 'none';
+
+    const naturalH = contentEl.scrollHeight;
+    let nextScale = 1;
+
+    if (naturalH > targetH && naturalH > 0) {
+      let candidate = Math.max(0.55, Math.min(1, targetH / naturalH));
+      contentEl.style.width = `${(100 / candidate).toFixed(4)}%`;
+      const widenedH = contentEl.scrollHeight;
+      if (widenedH > 0) {
+        const refined = Math.max(0.55, Math.min(1, targetH / widenedH));
+        contentEl.style.width = `${(100 / refined).toFixed(4)}%`;
+        const verifiedH = contentEl.scrollHeight;
+        if (verifiedH * refined <= targetH) {
+          candidate = refined;
+        } else {
+          candidate = Math.max(0.55, Math.min(1, targetH / verifiedH));
+        }
+      }
+      nextScale = Number(candidate.toFixed(4));
+    }
+
+    contentEl.style.width = prevWidth;
+    contentEl.style.minHeight = prevMinHeight;
+    contentEl.style.transform = prevTransform;
+    contentEl.style.transformOrigin = prevTransformOrigin;
+
+    setAvailableHeightPx((prev) => (Math.abs(prev - availH) > 0.5 ? availH : prev));
+    setFitScale((prev) => (Math.abs(prev - nextScale) > 0.002 ? nextScale : prev));
+  }, []);
+
+  useLayoutEffect(() => {
+    recalculateFit();
+  }, [recalculateFit, guest, settings, documentMode]);
+
+  useEffect(() => {
+    let active = true;
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) {
+      fontsReady.then(() => {
+        if (active) recalculateFit();
+      });
+    }
+    const handleResize = () => {
+      if (active) recalculateFit();
+    };
+    window.addEventListener('resize', handleResize);
+    return () => {
+      active = false;
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [recalculateFit]);
   const isConfirmation = documentMode === 'confirmation';
   const isInvoice = documentMode === 'invoice';
   const nights = calculateNights(guest.checkInDate, guest.checkOutDate);
@@ -184,7 +281,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
   const regMetaBox = (
     <div
       className="inline-block border border-slate-400 bg-slate-50 px-2.5 py-1 text-left font-mono-tabular text-slate-700"
-      style={{ fontSize: fs(9.5) }}
+      style={{ fontSize: fs(10.3) }}
     >
       <div>
         <span className="text-slate-700">{docNoLabel}</span>
@@ -207,15 +304,38 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
     </div>
   );
 
+  const isScaled = fitScale < 0.999;
+  const scaledMinHeight =
+    isScaled && availableHeightPx > 0
+      ? `${Math.floor((availableHeightPx * 0.975) / fitScale)}px`
+      : '100%';
+
   return (
     <article
-      ref={cardRef}
-      className="a4-sheet mx-auto flex flex-col justify-between bg-white px-[14mm] py-[11mm] text-slate-900 border border-slate-200 shadow-sm"
+      ref={setMergedSheetRef}
+      className="a4-sheet mx-auto bg-white px-[11.5mm] py-[7mm] text-slate-900 border border-slate-200 shadow-sm"
       aria-label="Printable Hotel Guest Registration Card"
     >
-      <div className="space-y-3.5">
+      <div
+        ref={contentRef}
+        className="flex flex-col justify-between"
+        style={
+          isScaled
+            ? {
+                width: `${(100 / fitScale).toFixed(4)}%`,
+                minHeight: scaledMinHeight,
+                transform: `scale(${fitScale})`,
+                transformOrigin: 'top left',
+              }
+            : {
+                width: '100%',
+                minHeight: '100%',
+              }
+        }
+      >
+      <div className="space-y-2.5">
         {/* Document Header with Left / Center / Right Logo Alignment */}
-        <header className="border-b-2 border-slate-900 pb-3">
+        <header className="border-b-2 border-slate-900 pb-2">
           {settings.logoAlignment === 'center' && (
             <div className="flex flex-col items-center text-center">
               {settings.logoDataUrl && (
@@ -223,8 +343,9 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   src={settings.logoDataUrl}
                   alt={settings.hotelName || 'Hotel Logo'}
                   style={{ height: `${settings.logoSizePx}px` }}
-                  className="mb-2 max-w-[240px] object-contain"
+                  className="mb-1 max-w-[240px] object-contain"
                   referrerPolicy="no-referrer"
+                  onLoad={recalculateFit}
                 />
               )}
               <h1
@@ -236,23 +357,23 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               {settings.hotelSubtitle && lang !== 'en' && (
                 <p
                   className="font-medium text-slate-700 mt-0.5"
-                  style={{ fontSize: fs(11) }}
+                  style={{ fontSize: fs(11.8) }}
                 >
                   {settings.hotelSubtitle}
                 </p>
               )}
               <p
-                className="mt-1 text-slate-800 leading-snug max-w-[165mm]"
-                style={{ fontSize: fs(9.5) }}
+                className="mt-1 text-slate-800 leading-snug max-w-[175mm]"
+                style={{ fontSize: fs(10.3) }}
               >
                 {[displayAddress, settings.phone, settings.email, settings.website]
                   .filter(Boolean)
                   .join('  ·  ')}
               </p>
-              <div className="mt-2.5 flex w-full items-baseline justify-between border-t border-slate-200 pt-2">
+              <div className="mt-1.5 flex w-full items-baseline justify-between border-t border-slate-200 pt-1.5">
                 <span
                   className="font-bold tracking-wider text-slate-900 uppercase"
-                  style={{ fontSize: fs(11.5) }}
+                  style={{ fontSize: fs(12.2) }}
                 >
                   {lang === 'bilingual'
                     ? `${activeDocTitleEn}  /  ${activeDocTitleTh}`
@@ -260,7 +381,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 </span>
                 <span
                   className="font-mono-tabular text-slate-800"
-                  style={{ fontSize: fs(9.5) }}
+                  style={{ fontSize: fs(10.3) }}
                 >
                   {docNoLabel}
                   <strong className="text-slate-900">{activeDocNo}</strong> ·{' '}
@@ -280,6 +401,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                     style={{ height: `${settings.logoSizePx}px` }}
                     className="max-w-[160px] shrink-0 object-contain"
                     referrerPolicy="no-referrer"
+                    onLoad={recalculateFit}
                   />
                 )}
                 <div className="min-w-0">
@@ -292,7 +414,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   {settings.hotelSubtitle && lang !== 'en' && (
                     <p
                       className="font-medium text-slate-700 mt-0.5"
-                      style={{ fontSize: fs(11) }}
+                      style={{ fontSize: fs(11.8) }}
                     >
                       {settings.hotelSubtitle}
                     </p>
@@ -300,14 +422,14 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   {displayAddress && (
                     <p
                       className="mt-1 text-slate-800 leading-snug"
-                      style={{ fontSize: fs(9.5) }}
+                      style={{ fontSize: fs(10.3) }}
                     >
                       {displayAddress}
                     </p>
                   )}
                   <p
                     className="mt-0.5 text-slate-800 leading-snug"
-                    style={{ fontSize: fs(9.5) }}
+                    style={{ fontSize: fs(10.3) }}
                   >
                     {[settings.phone, settings.email, settings.website]
                       .filter(Boolean)
@@ -319,14 +441,14 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               <div className="shrink-0 text-right">
                 <p
                   className="font-bold tracking-wider text-slate-950 uppercase"
-                  style={{ fontSize: fs(12) }}
+                  style={{ fontSize: fs(12.8) }}
                 >
                   {docTitleLabel}
                 </p>
                 {lang === 'bilingual' && (
                   <p
                     className="font-semibold text-slate-700"
-                    style={{ fontSize: fs(11) }}
+                    style={{ fontSize: fs(11.8) }}
                   >
                     {activeDocTitleTh}
                   </p>
@@ -341,7 +463,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               <div className="min-w-0 flex-1">
                 <p
                   className="font-bold tracking-wider text-slate-950 uppercase"
-                  style={{ fontSize: fs(11) }}
+                  style={{ fontSize: fs(11.8) }}
                 >
                   {lang === 'bilingual'
                     ? `${activeDocTitleEn}  /  ${activeDocTitleTh}`
@@ -356,7 +478,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 {settings.hotelSubtitle && lang !== 'en' && (
                   <p
                     className="font-medium text-slate-700 mt-0.5"
-                    style={{ fontSize: fs(11) }}
+                    style={{ fontSize: fs(11.8) }}
                   >
                     {settings.hotelSubtitle}
                   </p>
@@ -364,14 +486,14 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 {displayAddress && (
                   <p
                     className="mt-1 text-slate-800 leading-snug"
-                    style={{ fontSize: fs(9.5) }}
+                    style={{ fontSize: fs(10.3) }}
                   >
                     {displayAddress}
                   </p>
                 )}
                 <p
                   className="mt-0.5 text-slate-800 leading-snug"
-                  style={{ fontSize: fs(9.5) }}
+                  style={{ fontSize: fs(10.3) }}
                 >
                   {[settings.phone, settings.email, settings.website]
                     .filter(Boolean)
@@ -387,6 +509,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                     style={{ height: `${settings.logoSizePx}px` }}
                     className="max-w-[160px] object-contain"
                     referrerPolicy="no-referrer"
+                    onLoad={recalculateFit}
                   />
                 )}
                 {regMetaBox}
@@ -397,10 +520,10 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
         {/* Section 1: Guest / Billed To Information */}
         <section>
-          <div className="mb-1.5 flex items-center justify-between border-b border-slate-400 pb-1">
+          <div className="mb-1 flex items-center justify-between border-b border-slate-400 pb-0.5">
             <h2
               className="font-bold tracking-wide text-slate-900 uppercase"
-              style={{ fontSize: fs(10.5) }}
+              style={{ fontSize: fs(11.3) }}
             >
               {isInvoice
                 ? t('เรียกเก็บเงินจาก / ข้อมูลผู้เข้าพัก', 'Billed To / Guest Information')
@@ -410,17 +533,17 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
           <div
             className="grid grid-cols-12 border border-slate-400"
-            style={{ fontSize: fs(10.5) }}
+            style={{ fontSize: fs(11.3) }}
           >
-            <div className="col-span-12 border-b border-slate-400 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-12 border-b border-slate-400 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {isInvoice
                   ? t('ชื่อลูกค้า / บริษัท (Customer / Billing Name)', 'Billed To (Guest / Company)')
                   : t('ชื่อ-นามสกุลผู้เข้าพัก', 'Guest Full Name')}
               </div>
               <div
-                className="mt-0.5 min-h-[18px] font-semibold text-slate-950"
-                style={{ fontSize: fs(12) }}
+                className="mt-0.5 min-h-[16px] font-semibold text-slate-950"
+                style={{ fontSize: fs(12.8) }}
               >
                 {guest.guestName || (
                   <span className="text-slate-300 font-normal">
@@ -430,11 +553,11 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               </div>
             </div>
 
-            <div className="col-span-6 border-r border-slate-400 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-6 border-r border-slate-400 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('เบอร์โทรศัพท์ติดต่อ', 'Contact Phone')}
               </div>
-              <div className="mt-0.5 min-h-[16px] font-mono-tabular font-medium text-slate-900">
+              <div className="mt-0.5 min-h-[15px] font-mono-tabular font-medium text-slate-900">
                 {guest.phone || (
                   <span className="text-slate-300 font-normal">
                     ..........................................
@@ -443,11 +566,11 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               </div>
             </div>
 
-            <div className="col-span-6 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-6 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('อีเมล', 'Email Address')}
               </div>
-              <div className="mt-0.5 min-h-[16px] font-medium text-slate-900 break-all">
+              <div className="mt-0.5 min-h-[15px] font-medium text-slate-900 break-all">
                 {guest.email || (
                   <span className="text-slate-300 font-normal">
                     ..........................................
@@ -457,11 +580,11 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             </div>
 
             {!isConfirmation && !isInvoice && settings.showPassportField && (
-              <div className="col-span-12 border-t border-slate-400 px-3 py-1.5">
+              <div className="col-span-12 border-t border-slate-400 px-2.5 py-1">
                 <div className="flex items-baseline justify-between gap-4">
                   <span
                     className="font-medium text-slate-700 shrink-0"
-                    style={{ fontSize: fs(9) }}
+                    style={{ fontSize: fs(9.8) }}
                   >
                     {t('เลขบัตรประชาชน / หนังสือเดินทาง', 'ID Card / Passport No.')}
                   </span>
@@ -476,10 +599,10 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
         {/* Section 2: Stay & Booking Summary */}
         <section>
-          <div className="mb-1.5 flex items-center justify-between border-b border-slate-400 pb-1">
+          <div className="mb-1 flex items-center justify-between border-b border-slate-400 pb-0.5">
             <h2
               className="font-bold tracking-wide text-slate-900 uppercase"
-              style={{ fontSize: fs(10.5) }}
+              style={{ fontSize: fs(11.3) }}
             >
               {t('รายละเอียดการเข้าพักและการจอง', 'Stay & Reservation Details')}
             </h2>
@@ -487,10 +610,10 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
           <div
             className="grid grid-cols-12 border border-slate-400"
-            style={{ fontSize: fs(10.5) }}
+            style={{ fontSize: fs(11.3) }}
           >
-            <div className="col-span-3 border-b border-r border-slate-400 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-3 border-b border-r border-slate-400 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('วันที่เช็คอิน', 'Check-in Date')}
               </div>
               <div className="mt-0.5 font-mono-tabular font-semibold text-slate-950">
@@ -498,8 +621,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               </div>
             </div>
 
-            <div className="col-span-3 border-b border-r border-slate-400 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-3 border-b border-r border-slate-400 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('วันที่เช็คเอาท์', 'Check-out Date')}
               </div>
               <div className="mt-0.5 font-mono-tabular font-semibold text-slate-950">
@@ -507,8 +630,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               </div>
             </div>
 
-            <div className="col-span-2 border-b border-r border-slate-400 px-3 py-1.5">
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+            <div className="col-span-2 border-b border-r border-slate-400 px-2.5 py-1">
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('จำนวนคืน', 'Nights')}
               </div>
               <div className="mt-0.5 font-mono-tabular font-semibold text-slate-950">
@@ -516,21 +639,21 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               </div>
             </div>
 
-            <div className="col-span-4 border-b border-slate-400 bg-slate-50 px-3 py-1.5">
+            <div className="col-span-4 border-b border-slate-400 bg-slate-50 px-2.5 py-1">
               {isConfirmation || isInvoice ? (
                 <>
-                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                     {t('ประเภทห้องพัก', 'Room Type')}
                   </div>
                   <div
                     className="mt-0.5 font-semibold text-slate-950"
-                    style={{ fontSize: fs(11) }}
+                    style={{ fontSize: fs(11.8) }}
                   >
                     {guest.roomType || '—'}
                     {isInvoice && guest.roomNumber.trim() && (
                       <span
                         className="ml-1.5 font-mono-tabular font-normal text-slate-700"
-                        style={{ fontSize: fs(9.5) }}
+                        style={{ fontSize: fs(10.2) }}
                       >
                         (#{guest.roomNumber})
                       </span>
@@ -539,18 +662,18 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 </>
               ) : (
                 <>
-                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                     {t('หมายเลขห้องพัก', 'Room Number')}
                   </div>
                   <div
                     className="mt-0.5 font-mono-tabular font-bold text-slate-950"
-                    style={{ fontSize: fs(11.5) }}
+                    style={{ fontSize: fs(12.2) }}
                   >
                     {guest.roomNumber || '________'}
                     {guest.roomType && (
                       <span
                         className="ml-1.5 font-sans font-normal text-slate-800"
-                        style={{ fontSize: fs(9.5) }}
+                        style={{ fontSize: fs(10.2) }}
                       >
                         ({guest.roomType})
                       </span>
@@ -563,9 +686,9 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div
               className={`col-span-4 ${
                 isInvoice ? '' : 'border-b'
-              } border-r border-slate-400 px-3 py-1.5`}
+              } border-r border-slate-400 px-2.5 py-1`}
             >
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('จำนวนผู้เข้าพัก', 'No. of Guests')}
               </div>
               <div className="mt-0.5 font-medium text-slate-900 tabular-nums">
@@ -576,9 +699,9 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div
               className={`col-span-4 ${
                 isInvoice ? '' : 'border-b'
-              } border-r border-slate-400 px-3 py-1.5`}
+              } border-r border-slate-400 px-2.5 py-1`}
             >
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('ช่องทางการจอง / ชื่อ OTA', 'Booking Channel / OTA')}
               </div>
               <div className="mt-0.5 font-semibold text-slate-950">
@@ -589,9 +712,9 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div
               className={`col-span-4 ${
                 isInvoice ? '' : 'border-b'
-              } border-slate-400 px-3 py-1.5`}
+              } border-slate-400 px-2.5 py-1`}
             >
-              <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+              <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                 {t('หมายเลขการจอง', 'Booking Ref.')}
               </div>
               <div className="mt-0.5 font-mono-tabular font-medium text-slate-900">
@@ -601,8 +724,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
             {!isInvoice && (
               <>
-                <div className="col-span-6 border-r border-slate-400 px-3 py-1.5">
-                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+                <div className="col-span-6 border-r border-slate-400 px-2.5 py-1">
+                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                     {t('จำนวนค่าห้องพัก', 'Room Rate / Total Charge')}
                   </div>
                   <div className="mt-0.5 font-mono-tabular font-semibold text-slate-950">
@@ -614,8 +737,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   </div>
                 </div>
 
-                <div className="col-span-6 px-3 py-1.5">
-                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9) }}>
+                <div className="col-span-6 px-2.5 py-1">
+                  <div className="font-medium text-slate-700" style={{ fontSize: fs(9.8) }}>
                     {t('สถานะการชำระเงิน', 'Payment Status')}
                   </div>
                   <div className="mt-0.5 font-medium text-slate-900">
@@ -624,7 +747,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   {guest.isNonRefundable && (
                     <div
                       className="mt-0.5 font-semibold text-slate-900"
-                      style={{ fontSize: fs(9) }}
+                      style={{ fontSize: fs(9.5) }}
                     >
                       {lang === 'th'
                         ? 'หมายเหตุ: การจองนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
@@ -638,14 +761,14 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             )}
 
             {guest.specialRequests.trim() && (
-              <div className="col-span-12 border-t border-slate-400 px-3 py-1.5 bg-slate-50/60">
+              <div className="col-span-12 border-t border-slate-400 px-2.5 py-1 bg-slate-50/60">
                 <span
                   className="font-medium text-slate-700 mr-2"
-                  style={{ fontSize: fs(9) }}
+                  style={{ fontSize: fs(9.8) }}
                 >
                   {t('หมายเหตุ / คำขอพิเศษ:', 'Special Requests:')}
                 </span>
-                <span className="text-slate-800" style={{ fontSize: fs(10) }}>
+                <span className="text-slate-800" style={{ fontSize: fs(10.6) }}>
                   {guest.specialRequests}
                 </span>
               </div>
@@ -659,7 +782,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div className="mb-1 border-b border-slate-400 pb-1">
               <h2
                 className="font-bold tracking-wide text-slate-900 uppercase"
-                style={{ fontSize: fs(10.5) }}
+                style={{ fontSize: fs(11.3) }}
               >
                 {t('รายการค่าห้องพักและบริการ', 'Itemized Room & Service Charges')}
               </h2>
@@ -667,7 +790,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
             <table
               className="w-full border-collapse border border-slate-400"
-              style={{ fontSize: fs(9.8) }}
+              style={{ fontSize: fs(10.6) }}
             >
               <thead>
                 <tr className="bg-slate-100 text-slate-900 border-b border-slate-400">
@@ -701,7 +824,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                         : t('ค่าบริการห้องพัก', 'Room Accommodation Charge')}
                       {guest.roomNumber.trim() ? ` (${t('ห้อง', 'Room')} ${guest.roomNumber})` : ''}
                     </div>
-                    <div className="text-slate-600 mt-0.5" style={{ fontSize: fs(8.8) }}>
+                    <div className="text-slate-600 mt-0.5" style={{ fontSize: fs(9.5) }}>
                       {formatDisplayDate(guest.checkInDate, lang)} –{' '}
                       {formatDisplayDate(guest.checkOutDate, lang)} (
                       {nights > 0 ? `${nights} ${t('คืน', 'Night(s)')}` : '—'})
@@ -752,7 +875,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div className="flex justify-end">
               <div
                 className="w-full max-w-[88mm] border border-slate-400 bg-slate-50/60"
-                style={{ fontSize: fs(9.8) }}
+                style={{ fontSize: fs(10.6) }}
               >
                 <div className="flex items-center justify-between border-b border-slate-300 px-3 py-1.5">
                   <span className="text-slate-700 font-medium">
@@ -790,7 +913,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   </span>
                   <span
                     className="font-mono-tabular font-bold text-slate-950"
-                    style={{ fontSize: fs(11.5) }}
+                    style={{ fontSize: fs(12.5) }}
                   >
                     {hasAnyChargeAmount
                       ? formatMoneyAmount(invoiceBalanceDue, guest.currency)
@@ -803,11 +926,11 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             {/* Payment Instructions Box */}
             <div
               className="border border-slate-300 bg-slate-50/50 px-3 py-2 leading-relaxed text-slate-800"
-              style={{ fontSize: fs(9.2) }}
+              style={{ fontSize: fs(10) }}
             >
               <div
                 className="font-bold uppercase tracking-wide text-slate-950 mb-0.5"
-                style={{ fontSize: fs(9.4) }}
+                style={{ fontSize: fs(10.2) }}
               >
                 {t('คำแนะนำการชำระเงินและหมายเหตุ', 'Payment Instructions & Terms')}
               </div>
@@ -829,7 +952,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             <div className="mb-1 border-b border-slate-400 pb-1">
               <h2
                 className="font-bold tracking-wide text-slate-900 uppercase"
-                style={{ fontSize: fs(10.5) }}
+                style={{ fontSize: fs(11.3) }}
               >
                 {t('ข้อมูลและเงื่อนไขการเข้าพัก', 'Hotel Rules & Stay Information')}
               </h2>
@@ -855,12 +978,12 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   <div
                     key={rule.id}
                     className="border border-slate-300 bg-slate-50/40 px-3 py-2"
-                    style={{ fontSize: fs(9.2) }}
+                    style={{ fontSize: fs(10.2) }}
                   >
                     {rTitle && (
                       <h3
                         className="font-bold tracking-wide text-slate-950 uppercase mb-1"
-                        style={{ fontSize: fs(9.5) }}
+                        style={{ fontSize: fs(10.5) }}
                       >
                         {rTitle}
                       </h3>
@@ -891,7 +1014,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                         {linesTh.length > 0 && (
                           <div
                             className="space-y-0.5 border-t border-dotted border-slate-300 pt-1 text-slate-700"
-                            style={{ fontSize: fs(8.6) }}
+                            style={{ fontSize: fs(9.5) }}
                           >
                             {linesTh.map((line, i) => (
                               <p key={`th-${i}`}>{line}</p>
@@ -910,19 +1033,19 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             {/* Section 3: Customizable Hotel Extra Info (TH / EN / Bilingual) */}
             {nonEmptyCustomInfo.length > 0 && (
               <section>
-                <div className="mb-1.5 border-b border-slate-400 pb-1">
+                <div className="mb-1 border-b border-slate-400 pb-0.5">
                   <h2
                     className="font-bold tracking-wide text-slate-900 uppercase"
-                    style={{ fontSize: fs(10.5) }}
+                    style={{ fontSize: fs(11.3) }}
                   >
                     {displayCustomInfoTitle ||
                       t('ข้อมูลเพิ่มเติมของโรงแรม', 'Hotel Information')}
                   </h2>
                 </div>
-                <div className="border border-slate-400 bg-slate-50/70 px-3 py-2">
+                <div className="border border-slate-400 bg-slate-50/70 px-2.5 py-1.5">
                   <dl
-                    className="grid grid-cols-1 gap-y-1"
-                    style={{ fontSize: fs(9.5) }}
+                    className="grid grid-cols-1 gap-y-0.5"
+                    style={{ fontSize: fs(10.2) }}
                   >
                     {nonEmptyCustomInfo.map((item) => {
                       const lbl = pickPair(item.label, item.labelEn);
@@ -930,7 +1053,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                       return (
                         <div
                           key={item.id}
-                          className="flex items-baseline justify-between gap-4 border-b border-dotted border-slate-200 last:border-b-0 pb-1 last:pb-0"
+                          className="flex items-baseline justify-between gap-4 border-b border-dotted border-slate-200 last:border-b-0 pb-0.5 last:pb-0"
                         >
                           <dt className="font-semibold text-slate-700 shrink-0">{lbl}</dt>
                           <dd className="text-slate-800 text-right">{val}</dd>
@@ -945,18 +1068,18 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
             {/* Section 4: Editable Hotel Rules & Policies (TH / EN / Bilingual) */}
             {nonEmptyPolicies.length > 0 && (
               <section>
-                <div className="mb-1.5 border-b border-slate-400 pb-1">
+                <div className="mb-1 border-b border-slate-400 pb-0.5">
                   <h2
                     className="font-bold tracking-wide text-slate-900 uppercase"
-                    style={{ fontSize: fs(10.5) }}
+                    style={{ fontSize: fs(11.3) }}
                   >
                     {displayPoliciesTitle ||
                       t('กฎระเบียบและนโยบายการเข้าพัก', 'Hotel Rules & Policies')}
                   </h2>
                 </div>
                 <ol
-                  className="space-y-1.5 leading-[1.4] text-slate-700"
-                  style={{ fontSize: fs(9.2) }}
+                  className="space-y-0.5 leading-[1.32] text-slate-700"
+                  style={{ fontSize: fs(10.1) }}
                 >
                   {nonEmptyPolicies.map((pol, idx) => {
                     const pTitle = pickPair(pol.title, pol.titleEn);
@@ -1000,41 +1123,41 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
       {/* Section 5: Footer (Invoice / Confirmation Note OR Guest Signature Boxes) */}
       {isInvoice ? (
-        <footer className="mt-3 pt-2.5 border-t border-slate-400 text-center">
+        <footer className="mt-2.5 pt-2 border-t border-slate-400 text-center shrink-0">
           <p
             className="font-medium text-slate-800 leading-relaxed"
-            style={{ fontSize: fs(9.5) }}
+            style={{ fontSize: fs(10.3) }}
           >
             {displayConfirmationFooter}
           </p>
           <p
             className="mt-1 font-mono-tabular text-slate-700"
-            style={{ fontSize: fs(8.8) }}
+            style={{ fontSize: fs(9.5) }}
           >
             The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646
           </p>
         </footer>
       ) : isConfirmation ? (
-        <footer className="mt-3 pt-2.5 border-t border-slate-400 text-center">
+        <footer className="mt-2.5 pt-2 border-t border-slate-400 text-center shrink-0">
           <p
             className="font-medium text-slate-800 leading-relaxed"
-            style={{ fontSize: fs(9.5) }}
+            style={{ fontSize: fs(10.3) }}
           >
             {displayConfirmationFooter}
           </p>
           <p
             className="mt-1 font-mono-tabular text-slate-700"
-            style={{ fontSize: fs(8.8) }}
+            style={{ fontSize: fs(9.5) }}
           >
             The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646
           </p>
         </footer>
       ) : (
-        <footer className="mt-3 pt-2.5 border-t border-slate-400">
+        <footer className="mt-2.5 pt-2 border-t border-slate-400 shrink-0">
           {(displayAcknowledgement || guest.isNonRefundable) && (
             <p
-              className="leading-relaxed text-slate-700 mb-2.5"
-              style={{ fontSize: fs(9.2) }}
+              className="leading-snug text-slate-700 mb-2"
+              style={{ fontSize: fs(9.6) }}
             >
               {displayAcknowledgement}
               {guest.isNonRefundable && (
@@ -1052,29 +1175,30 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
           <div className="grid grid-cols-12 gap-4 items-end">
             <div className={settings.showStaffVerifyLine ? 'col-span-7' : 'col-span-12'}>
-              <div className="border border-slate-400 px-3.5 py-2 bg-white">
+              <div className="border border-slate-400 px-3 py-1.5 bg-white">
                 <div
                   className="flex items-center justify-between font-semibold text-slate-700 mb-1"
-                  style={{ fontSize: fs(9.5) }}
+                  style={{ fontSize: fs(10) }}
                 >
                   <span>{t('ลายมือชื่อผู้เข้าพัก', 'Guest Signature')}</span>
                   <span className="font-normal text-slate-700">
                     {t('วันที่', 'Date')}: ____ / ____ / ________
                   </span>
                 </div>
-                <div className="flex h-[50px] items-center justify-center">
+                <div className="flex h-[44px] items-center justify-center">
                   {guest.signatureDataUrl ? (
                     <img
                       src={guest.signatureDataUrl}
                       alt="Guest Signature"
-                      className="max-h-[46px] object-contain"
+                      className="max-h-[40px] object-contain"
                       referrerPolicy="no-referrer"
+                      onLoad={recalculateFit}
                     />
                   ) : null}
                 </div>
                 <div
                   className="border-t border-dotted border-slate-400 pt-1 flex items-center justify-between text-slate-700"
-                  style={{ fontSize: fs(9) }}
+                  style={{ fontSize: fs(9.5) }}
                 >
                   <span>
                     (
@@ -1090,17 +1214,17 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
 
             {settings.showStaffVerifyLine && (
               <div className="col-span-5">
-                <div className="border border-slate-400 px-3.5 py-2 bg-slate-50/50">
+                <div className="border border-slate-400 px-3 py-1.5 bg-slate-50/50">
                   <div
                     className="font-semibold text-slate-700 mb-1"
-                    style={{ fontSize: fs(9.5) }}
+                    style={{ fontSize: fs(10) }}
                   >
                     {t('เจ้าหน้าที่ต้อนรับ', 'Front Desk / Verified By')}
                   </div>
-                  <div className="h-[50px]" />
+                  <div className="h-[44px]" />
                   <div
                     className="border-t border-dotted border-slate-400 pt-1 flex items-center justify-between text-slate-700"
-                    style={{ fontSize: fs(9) }}
+                    style={{ fontSize: fs(9.5) }}
                   >
                     <span>{t('ลงชื่อพนักงาน', 'Staff')}</span>
                     <span>{t('เวลา', 'Time')}: ______:______</span>
@@ -1111,6 +1235,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
           </div>
         </footer>
       )}
+      </div>
     </article>
   );
 };
