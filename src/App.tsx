@@ -92,6 +92,14 @@ function loadStoredSettings(): HotelSettings {
       merged.website = '';
     }
 
+    if (merged.phone === '+66 (0) 77 425 189') {
+      merged.phone = DEFAULT_HOTEL_SETTINGS.phone;
+    }
+
+    if (merged.email === 'frontdesk@themudecohotel.com') {
+      merged.email = DEFAULT_HOTEL_SETTINGS.email;
+    }
+
     return merged;
   } catch {
     return DEFAULT_HOTEL_SETTINGS;

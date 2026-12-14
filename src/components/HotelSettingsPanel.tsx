@@ -4,11 +4,14 @@ import {
   ArrowUp,
   BookmarkPlus,
   Check,
+  Copy,
+  Download,
   ImagePlus,
   LayoutTemplate,
   Plus,
   RotateCcw,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import {
   CustomInfoItem,
@@ -49,8 +52,11 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   onDeleteTemplate,
 }) => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const importConfigInputRef = useRef<HTMLInputElement | null>(null);
   const [newTemplateName, setNewTemplateName] = useState('');
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
+  const [copiedConfig, setCopiedConfig] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const update = <K extends keyof HotelSettings>(key: K, val: HotelSettings[K]) => {
     onChange({ ...settings, [key]: val });
@@ -955,6 +961,98 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 focus:border-slate-900 focus:outline-none"
           />
         </div>
+      </section>
+
+      <hr className="border-slate-200" />
+
+      {/* Section 9: Export / Import Master Config */}
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            09. สำรอง / คัดลอกต้นฉบับการตั้งค่าและกฎทั้งหมด
+          </h3>
+          <p className="text-xs text-slate-500">
+            หากคุณแก้ไขกฎหรืออัปโหลดโลโก้ไว้ในหน้านี้ สามารถคัดลอกส่งในแชทเพื่อให้บันทึกเข้าโค้ดต้นฉบับ GitHub หรือบันทึกเป็นไฟล์สำรองไว้ใช้งานบนเครื่องอื่นได้
+          </p>
+        </div>
+
+        <input
+          ref={importConfigInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            setImportError(null);
+            const reader = new FileReader();
+            reader.onload = () => {
+              try {
+                const parsed = JSON.parse(String(reader.result || '')) as Partial<HotelSettings>;
+                if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.policies)) {
+                  setImportError('ไฟล์ตั้งค่าไม่ถูกต้อง กรุณาเลือกไฟล์ที่ส่งออกจากระบบนี้');
+                  return;
+                }
+                onChange({ ...DEFAULT_HOTEL_SETTINGS, ...parsed });
+              } catch {
+                setImportError('ไม่สามารถอ่านไฟล์ JSON ได้');
+              }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+          }}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(JSON.stringify(settings, null, 2));
+                setCopiedConfig(true);
+                window.setTimeout(() => setCopiedConfig(false), 2200);
+              } catch {
+                setImportError('เบราว์เซอร์ไม่อนุญาตให้คัดลอก กรุณากดดาวน์โหลดไฟล์ตั้งค่าแทน');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+          >
+            {copiedConfig ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedConfig ? 'คัดลอกเรียบร้อยแล้ว' : 'คัดลอกข้อมูลตั้งค่าปัจจุบัน'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const blob = new Blob([JSON.stringify(settings, null, 2)], {
+                type: 'application/json',
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'the-mud-eco-hotel-settings.json';
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            ส่งออกไฟล์ (.json)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => importConfigInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            นำเข้าไฟล์ (.json)
+          </button>
+        </div>
+
+        {importError && (
+          <p className="text-xs text-rose-700">{importError}</p>
+        )}
       </section>
     </div>
   );
