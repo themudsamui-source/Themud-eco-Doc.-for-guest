@@ -22,6 +22,7 @@ import {
 } from '../types/registration';
 import {
   BUILTIN_POLICY_TEMPLATES,
+  cloneDefaultHotelSettings,
   DEFAULT_CONFIRMATION_RULES,
   DEFAULT_HOTEL_SETTINGS,
 } from '../lib/defaults';
@@ -33,6 +34,8 @@ interface HotelSettingsPanelProps {
   onSaveTemplate: (name: string) => void;
   onApplyTemplate: (template: PolicyTemplate) => void;
   onDeleteTemplate: (templateId: string) => void;
+  onResetAllSettings?: () => void;
+  onNotify?: (message: string) => void;
 }
 
 const FONT_SCALE_OPTIONS = [
@@ -50,6 +53,8 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   onSaveTemplate,
   onApplyTemplate,
   onDeleteTemplate,
+  onResetAllSettings,
+  onNotify,
 }) => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const importConfigInputRef = useRef<HTMLInputElement | null>(null);
@@ -57,6 +62,20 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
   const [copiedConfig, setCopiedConfig] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [restoredKey, setRestoredKey] = useState<
+    'policies' | 'confirmation' | 'invoice' | 'all' | null
+  >(null);
+
+  const markRestored = (
+    key: 'policies' | 'confirmation' | 'invoice' | 'all',
+    toastText: string
+  ) => {
+    setRestoredKey(key);
+    onNotify?.(toastText);
+    window.setTimeout(() => {
+      setRestoredKey((prev) => (prev === key ? null : prev));
+    }, 2200);
+  };
 
   const update = <K extends keyof HotelSettings>(key: K, val: HotelSettings[K]) => {
     onChange({ ...settings, [key]: val });
@@ -177,17 +196,19 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   };
 
   const restoreDefaultPolicies = () => {
+    const fresh = cloneDefaultHotelSettings();
     onChange({
       ...settings,
-      customInfoTitle: DEFAULT_HOTEL_SETTINGS.customInfoTitle,
-      customInfoTitleEn: DEFAULT_HOTEL_SETTINGS.customInfoTitleEn,
-      customInfoItems: DEFAULT_HOTEL_SETTINGS.customInfoItems,
-      policiesTitle: DEFAULT_HOTEL_SETTINGS.policiesTitle,
-      policiesTitleEn: DEFAULT_HOTEL_SETTINGS.policiesTitleEn,
-      policies: DEFAULT_HOTEL_SETTINGS.policies,
-      acknowledgementText: DEFAULT_HOTEL_SETTINGS.acknowledgementText,
-      acknowledgementTextEn: DEFAULT_HOTEL_SETTINGS.acknowledgementTextEn,
+      customInfoTitle: fresh.customInfoTitle,
+      customInfoTitleEn: fresh.customInfoTitleEn,
+      customInfoItems: fresh.customInfoItems,
+      policiesTitle: fresh.policiesTitle,
+      policiesTitleEn: fresh.policiesTitleEn,
+      policies: fresh.policies,
+      acknowledgementText: fresh.acknowledgementText,
+      acknowledgementTextEn: fresh.acknowledgementTextEn,
     });
+    markRestored('policies', 'คืนค่าข้อมูลเพิ่มเติมและกฎ 10 ข้อเป็นค่าเริ่มต้นแล้ว');
   };
 
   const activeConfirmationRules =
@@ -205,14 +226,16 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   };
 
   const restoreDefaultConfirmationRules = () => {
+    const fresh = cloneDefaultHotelSettings();
     onChange({
       ...settings,
-      confirmationTitle: DEFAULT_HOTEL_SETTINGS.confirmationTitle,
-      confirmationSubtitle: DEFAULT_HOTEL_SETTINGS.confirmationSubtitle,
-      confirmationRules: DEFAULT_CONFIRMATION_RULES,
-      confirmationFooterNote: DEFAULT_HOTEL_SETTINGS.confirmationFooterNote,
-      confirmationFooterNoteEn: DEFAULT_HOTEL_SETTINGS.confirmationFooterNoteEn,
+      confirmationTitle: fresh.confirmationTitle,
+      confirmationSubtitle: fresh.confirmationSubtitle,
+      confirmationRules: fresh.confirmationRules,
+      confirmationFooterNote: fresh.confirmationFooterNote,
+      confirmationFooterNoteEn: fresh.confirmationFooterNoteEn,
     });
+    markRestored('confirmation', 'คืนค่าเงื่อนไข Reservation Confirmation เป็นค่าเริ่มต้นแล้ว');
   };
 
   const allTemplates = [...savedTemplates, ...BUILTIN_POLICY_TEMPLATES];
@@ -720,10 +743,23 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
             <button
               type="button"
               onClick={restoreDefaultPolicies}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                restoredKey === 'policies'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              ค่าเริ่มต้น
+              {restoredKey === 'policies' ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  คืนค่าแล้ว
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  ค่าเริ่มต้น
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -865,10 +901,23 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
           <button
             type="button"
             onClick={restoreDefaultConfirmationRules}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              restoredKey === 'confirmation'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            ค่าเริ่มต้น Confirmation
+            {restoredKey === 'confirmation' ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                คืนค่าแล้ว
+              </>
+            ) : (
+              <>
+                <RotateCcw className="h-3.5 w-3.5" />
+                ค่าเริ่มต้น Confirmation
+              </>
+            )}
           </button>
         </div>
 
@@ -939,19 +988,34 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
           </div>
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const fresh = cloneDefaultHotelSettings();
               onChange({
                 ...settings,
-                invoiceTitle: DEFAULT_HOTEL_SETTINGS.invoiceTitle,
-                invoiceSubtitle: DEFAULT_HOTEL_SETTINGS.invoiceSubtitle,
-                invoicePaymentNote: DEFAULT_HOTEL_SETTINGS.invoicePaymentNote,
-                invoicePaymentNoteEn: DEFAULT_HOTEL_SETTINGS.invoicePaymentNoteEn,
-              })
-            }
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                invoiceTitle: fresh.invoiceTitle,
+                invoiceSubtitle: fresh.invoiceSubtitle,
+                invoicePaymentNote: fresh.invoicePaymentNote,
+                invoicePaymentNoteEn: fresh.invoicePaymentNoteEn,
+              });
+              markRestored('invoice', 'คืนค่าหมายเหตุ Invoice เป็นค่าเริ่มต้นแล้ว');
+            }}
+            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              restoredKey === 'invoice'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            ค่าเริ่มต้น Invoice
+            {restoredKey === 'invoice' ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                คืนค่าแล้ว
+              </>
+            ) : (
+              <>
+                <RotateCcw className="h-3.5 w-3.5" />
+                ค่าเริ่มต้น Invoice
+              </>
+            )}
           </button>
         </div>
 
@@ -1061,6 +1125,38 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
           >
             <Upload className="h-3.5 w-3.5" />
             นำเข้าไฟล์ (.json)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onResetAllSettings) {
+                onResetAllSettings();
+              } else {
+                onChange(cloneDefaultHotelSettings());
+              }
+              markRestored(
+                'all',
+                'คืนค่าข้อมูลโรงแรม โลโก้ และกฎทั้งหมดเป็นต้นฉบับเรียบร้อยแล้ว'
+              );
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              restoredKey === 'all'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {restoredKey === 'all' ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                คืนค่าต้นฉบับเรียบร้อยแล้ว
+              </>
+            ) : (
+              <>
+                <RotateCcw className="h-3.5 w-3.5" />
+                คืนค่าต้นฉบับโรงแรมทั้งหมด
+              </>
+            )}
           </button>
         </div>
 

@@ -12,6 +12,7 @@ import {
   SheetDataState,
 } from './types/registration';
 import {
+  cloneDefaultHotelSettings,
   createDefaultGuest,
   DEFAULT_HOTEL_SETTINGS,
   formatDisplayDate,
@@ -53,36 +54,49 @@ const STORAGE_TEMPLATES_KEY = 'regisdesk_policy_templates_v1';
 const STORAGE_SHEET_ID_KEY = 'regisdesk_last_spreadsheet_id_v1';
 const STORAGE_MAPPING_KEY = 'regisdesk_sheet_mapping_v1';
 
+function isOldPlaceholderPolicies(policies?: HotelSettings['policies']): boolean {
+  if (!Array.isArray(policies) || policies.length === 0) return true;
+  const oldIds = new Set(['pol-1', 'pol-2', 'pol-3', 'pol-4']);
+  return policies.length <= 4 && policies.every((p) => oldIds.has(p.id));
+}
+
 function loadStoredSettings(): HotelSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_HOTEL_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<HotelSettings>;
+
+    const isLegacyV1 =
+      (parsed.settingsVersion ?? 1) < (DEFAULT_HOTEL_SETTINGS.settingsVersion ?? 2);
+
+    if (isLegacyV1) {
+      const hasOldPlaceholderData =
+        parsed.hotelName === 'THE SERENE BOUTIQUE HOTEL' ||
+        parsed.address === 'เกาะสมุย สุราษฎร์ธานี 84320' ||
+        parsed.phone === '+66 (0) 77 425 189' ||
+        parsed.email === 'frontdesk@themudecohotel.com' ||
+        isOldPlaceholderPolicies(parsed.policies);
+
+      if (hasOldPlaceholderData) {
+        return { ...DEFAULT_HOTEL_SETTINGS };
+      }
+    }
+
     const merged: HotelSettings = {
       ...DEFAULT_HOTEL_SETTINGS,
       ...parsed,
+      settingsVersion: DEFAULT_HOTEL_SETTINGS.settingsVersion,
       confirmationRules:
         parsed.confirmationRules && parsed.confirmationRules.length > 0
           ? parsed.confirmationRules
           : DEFAULT_HOTEL_SETTINGS.confirmationRules,
     };
 
-    // Upgrade previous placeholder hotel name seamlessly to The Mud Eco Hotel
-    if (merged.hotelName === 'THE SERENE BOUTIQUE HOTEL') {
-      merged.hotelName = DEFAULT_HOTEL_SETTINGS.hotelName;
-      merged.hotelSubtitle = DEFAULT_HOTEL_SETTINGS.hotelSubtitle;
-      merged.address = DEFAULT_HOTEL_SETTINGS.address;
-      merged.addressEn = DEFAULT_HOTEL_SETTINGS.addressEn;
-      merged.email = DEFAULT_HOTEL_SETTINGS.email;
-      merged.website = DEFAULT_HOTEL_SETTINGS.website;
-      merged.customInfoTitle = DEFAULT_HOTEL_SETTINGS.customInfoTitle;
-      merged.customInfoTitleEn = DEFAULT_HOTEL_SETTINGS.customInfoTitleEn;
-      merged.customInfoItems = DEFAULT_HOTEL_SETTINGS.customInfoItems;
-      merged.policiesTitle = DEFAULT_HOTEL_SETTINGS.policiesTitle;
-      merged.policiesTitleEn = DEFAULT_HOTEL_SETTINGS.policiesTitleEn;
-      merged.policies = DEFAULT_HOTEL_SETTINGS.policies;
-      merged.acknowledgementText = DEFAULT_HOTEL_SETTINGS.acknowledgementText;
-      merged.acknowledgementTextEn = DEFAULT_HOTEL_SETTINGS.acknowledgementTextEn;
+    if (
+      (isLegacyV1 && !merged.logoDataUrl) ||
+      merged.logoDataUrl === '/assets/themud-logo.png'
+    ) {
+      merged.logoDataUrl = DEFAULT_HOTEL_SETTINGS.logoDataUrl;
     }
 
     if (
@@ -90,14 +104,6 @@ function loadStoredSettings(): HotelSettings {
       merged.website === 'www.sereneboutique.com'
     ) {
       merged.website = '';
-    }
-
-    if (merged.phone === '+66 (0) 77 425 189') {
-      merged.phone = DEFAULT_HOTEL_SETTINGS.phone;
-    }
-
-    if (merged.email === 'frontdesk@themudecohotel.com') {
-      merged.email = DEFAULT_HOTEL_SETTINGS.email;
     }
 
     return merged;
@@ -131,12 +137,23 @@ function loadStoredTemplates(initialSettings: HotelSettings): PolicyTemplate[] {
     const raw = localStorage.getItem(STORAGE_TEMPLATES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     const list: PolicyTemplate[] = Array.isArray(parsed) ? parsed : [];
-    const hasMine = list.some((t) => t.name.trim() === 'ของฉัน');
-    if (!hasMine) {
+    const existingMine = list.find((t) => t.name.trim() === 'ของฉัน');
+    if (!existingMine) {
       return [
         buildTemplateFromSettings('ของฉัน', initialSettings, 'tpl-mine-custom'),
         ...list,
       ];
+    }
+    if (
+      isOldPlaceholderPolicies(existingMine.policies) &&
+      !isOldPlaceholderPolicies(initialSettings.policies)
+    ) {
+      const refreshedMine = buildTemplateFromSettings(
+        'ของฉัน',
+        initialSettings,
+        existingMine.id
+      );
+      return list.map((t) => (t.id === existingMine.id ? refreshedMine : t));
     }
     return list;
   } catch {
@@ -491,6 +508,25 @@ export default function App() {
     showToast('ลบเทมเพลตเรียบร้อยแล้ว');
   };
 
+  const handleResetAllSettings = () => {
+    const fresh = cloneDefaultHotelSettings();
+    setHotelSettings(fresh);
+    setSavedTemplates((prev) => {
+      const existing = prev.find((t) => t.name.trim() === 'ของฉัน');
+      if (existing) {
+        const updated = buildTemplateFromSettings('ของฉัน', fresh, existing.id);
+        return prev.map((t) => (t.id === existing.id ? updated : t));
+      }
+      return [buildTemplateFromSettings('ของฉัน', fresh, 'tpl-mine-custom'), ...prev];
+    });
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(fresh));
+    } catch {
+      // ignore quota errors
+    }
+    showToast('คืนค่าข้อมูลโรงแรม โลโก้ และกฎทั้งหมดเป็นต้นฉบับเรียบร้อยแล้ว');
+  };
+
   const handleLanguageChange = (mode: LanguageMode) => {
     setHotelSettings((prev) => ({ ...prev, languageMode: mode }));
   };
@@ -699,6 +735,8 @@ export default function App() {
               onSaveTemplate={handleSaveTemplate}
               onApplyTemplate={handleApplyTemplate}
               onDeleteTemplate={handleDeleteTemplate}
+              onResetAllSettings={handleResetAllSettings}
+              onNotify={showToast}
             />
           )}
 

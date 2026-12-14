@@ -57,6 +57,7 @@ export interface HotelPolicyItem {
 }
 
 export interface HotelSettings {
+  settingsVersion?: number;
   hotelName: string;
   hotelSubtitle: string;
   address: string;

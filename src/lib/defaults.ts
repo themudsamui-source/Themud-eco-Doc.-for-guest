@@ -5,6 +5,7 @@ import {
   LanguageMode,
   PolicyTemplate,
 } from '../types/registration';
+import { DEFAULT_LOGO_DATA_URL } from './defaultLogo';
 
 export const OTA_PRESETS = [
   'Agoda',
@@ -125,6 +126,7 @@ export const DEFAULT_CONFIRMATION_RULES: HotelPolicyItem[] = [
 ];
 
 export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
+  settingsVersion: 2,
   hotelName: 'The Mud Eco Hotel',
   hotelSubtitle: 'เดอะ มัด อีโค โฮเทล',
   address: '57 1 ตำบล อ่างทอง อำเภอเกาะสมุย สุราษฎร์ธานี 84140',
@@ -132,7 +134,7 @@ export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
   phone: '+66 (0) 77-960172 ',
   email: 'themudsamui@gmail.com / themud.reservation@gmail.com',
   website: '',
-  logoDataUrl: '/assets/themud-logo.png',
+  logoDataUrl: DEFAULT_LOGO_DATA_URL,
   logoSizePx: 98,
   logoAlignment: 'center',
   fontScale: 100,
@@ -276,6 +278,15 @@ export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
   acknowledgementTextEn:
     'I hereby confirm that the above details are accurate and agree to abide by all hotel rules and policies.',
 };
+
+export function cloneDefaultHotelSettings(): HotelSettings {
+  return {
+    ...DEFAULT_HOTEL_SETTINGS,
+    customInfoItems: DEFAULT_HOTEL_SETTINGS.customInfoItems.map((i) => ({ ...i })),
+    policies: DEFAULT_HOTEL_SETTINGS.policies.map((p) => ({ ...p })),
+    confirmationRules: (DEFAULT_HOTEL_SETTINGS.confirmationRules || []).map((r) => ({ ...r })),
+  };
+}
 
 export const BUILTIN_POLICY_TEMPLATES: PolicyTemplate[] = [
   {
