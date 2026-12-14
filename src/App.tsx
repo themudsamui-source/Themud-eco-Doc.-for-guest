@@ -1,0 +1,945 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { User } from 'firebase/auth';
+import { FileDown, Printer, X } from 'lucide-react';
+import {
+  DocumentMode,
+  GuestRegistration,
+  HotelSettings,
+  LanguageMode,
+  PolicyTemplate,
+  SheetColumnMapping,
+  SheetDataState,
+} from './types/registration';
+import {
+  createDefaultGuest,
+  DEFAULT_HOTEL_SETTINGS,
+  formatDisplayDate,
+} from './lib/defaults';
+import {
+  exportMultipleRegistrationCardsToPdf,
+  exportRegistrationCardToPdf,
+} from './lib/pdfExport';
+import {
+  clearCachedToken,
+  getAccessToken,
+  initGoogleAuth,
+  signInWithGoogleSheets,
+  signOutGoogle,
+} from './lib/googleAuth';
+import {
+  appendGuestToSheet,
+  createRegistrationSpreadsheet,
+  EMPTY_MAPPING,
+  extractSpreadsheetId,
+  inferColumnMapping,
+  loadSpreadsheetAndTab,
+  rowToGuestRegistration,
+  SheetsApiError,
+  updateGuestRowInSheet,
+} from './lib/googleSheets';
+import { GuestEditorPanel } from './components/GuestEditorPanel';
+import { HotelSettingsPanel } from './components/HotelSettingsPanel';
+import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
+import { PrintableRegistrationCard } from './components/PrintableRegistrationCard';
+import { SignaturePadModal } from './components/SignaturePadModal';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { PrintFallbackModal } from './components/PrintFallbackModal';
+
+type WorkspaceTab = 'guest' | 'confirmation' | 'invoice' | 'hotel' | 'sheets';
+
+const STORAGE_SETTINGS_KEY = 'regisdesk_hotel_settings_v1';
+const STORAGE_TEMPLATES_KEY = 'regisdesk_policy_templates_v1';
+const STORAGE_SHEET_ID_KEY = 'regisdesk_last_spreadsheet_id_v1';
+const STORAGE_MAPPING_KEY = 'regisdesk_sheet_mapping_v1';
+
+function loadStoredSettings(): HotelSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+    if (!raw) return DEFAULT_HOTEL_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<HotelSettings>;
+    const merged: HotelSettings = {
+      ...DEFAULT_HOTEL_SETTINGS,
+      ...parsed,
+      confirmationRules:
+        parsed.confirmationRules && parsed.confirmationRules.length > 0
+          ? parsed.confirmationRules
+          : DEFAULT_HOTEL_SETTINGS.confirmationRules,
+    };
+
+    // Upgrade previous placeholder hotel name seamlessly to The Mud Eco Hotel
+    if (merged.hotelName === 'THE SERENE BOUTIQUE HOTEL') {
+      merged.hotelName = DEFAULT_HOTEL_SETTINGS.hotelName;
+      merged.hotelSubtitle = DEFAULT_HOTEL_SETTINGS.hotelSubtitle;
+      merged.address = DEFAULT_HOTEL_SETTINGS.address;
+      merged.addressEn = DEFAULT_HOTEL_SETTINGS.addressEn;
+      merged.email = DEFAULT_HOTEL_SETTINGS.email;
+      merged.website = DEFAULT_HOTEL_SETTINGS.website;
+      merged.customInfoTitle = DEFAULT_HOTEL_SETTINGS.customInfoTitle;
+      merged.customInfoTitleEn = DEFAULT_HOTEL_SETTINGS.customInfoTitleEn;
+      merged.customInfoItems = DEFAULT_HOTEL_SETTINGS.customInfoItems;
+      merged.policiesTitle = DEFAULT_HOTEL_SETTINGS.policiesTitle;
+      merged.policiesTitleEn = DEFAULT_HOTEL_SETTINGS.policiesTitleEn;
+      merged.policies = DEFAULT_HOTEL_SETTINGS.policies;
+      merged.acknowledgementText = DEFAULT_HOTEL_SETTINGS.acknowledgementText;
+      merged.acknowledgementTextEn = DEFAULT_HOTEL_SETTINGS.acknowledgementTextEn;
+    }
+
+    if (
+      merged.website === 'www.themudecohotel.com' ||
+      merged.website === 'www.sereneboutique.com'
+    ) {
+      merged.website = '';
+    }
+
+    return merged;
+  } catch {
+    return DEFAULT_HOTEL_SETTINGS;
+  }
+}
+
+function loadStoredTemplates(): PolicyTemplate[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadStoredMapping(): SheetColumnMapping {
+  try {
+    const raw = localStorage.getItem(STORAGE_MAPPING_KEY);
+    if (!raw) return EMPTY_MAPPING;
+    return { ...EMPTY_MAPPING, ...JSON.parse(raw) };
+  } catch {
+    return EMPTY_MAPPING;
+  }
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('guest');
+  const [documentMode, setDocumentMode] = useState<DocumentMode>('registration');
+  const [guest, setGuest] = useState<GuestRegistration>(() => createDefaultGuest());
+  const [batchGuests, setBatchGuests] = useState<GuestRegistration[] | null>(null);
+  const [selectedBatchIndices, setSelectedBatchIndices] = useState<number[]>([]);
+  const [hotelSettings, setHotelSettings] = useState<HotelSettings>(() =>
+    loadStoredSettings()
+  );
+  const [savedTemplates, setSavedTemplates] = useState<PolicyTemplate[]>(() =>
+    loadStoredTemplates()
+  );
+  const [previewZoom, setPreviewZoom] = useState<number>(85);
+  const [signatureModalOpen, setSignatureModalOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const batchCardRefs = useRef<Array<HTMLElement | null>>([]);
+
+  // Google Auth & Sheets state (token kept in memory only inside googleAuth.ts)
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [hasToken, setHasToken] = useState<boolean>(false);
+  const [isAuthenticating, setIsAuthenticating] = useState<boolean>(false);
+  const [sheetData, setSheetData] = useState<SheetDataState | null>(null);
+  const [isLoadingSheet, setIsLoadingSheet] = useState<boolean>(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [mapping, setMapping] = useState<SheetColumnMapping>(() => loadStoredMapping());
+
+  // Explicit user confirmation modal before mutating Google Sheets
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+  const [isSavingToSheet, setIsSavingToSheet] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
+
+  // Persist local hotel settings & templates
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(hotelSettings));
+    } catch {
+      // ignore quota errors
+    }
+  }, [hotelSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_TEMPLATES_KEY, JSON.stringify(savedTemplates));
+    } catch {
+      // ignore quota errors
+    }
+  }, [savedTemplates]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_MAPPING_KEY, JSON.stringify(mapping));
+    } catch {
+      // ignore
+    }
+  }, [mapping]);
+
+  // Adjust default preview zoom based on viewport width
+  useEffect(() => {
+    const updateZoom = () => {
+      if (window.innerWidth >= 1536) {
+        setPreviewZoom(95);
+      } else if (window.innerWidth >= 1280) {
+        setPreviewZoom(82);
+      } else if (window.innerWidth >= 1024) {
+        setPreviewZoom(68);
+      } else {
+        setPreviewZoom(45);
+      }
+    };
+    updateZoom();
+  }, []);
+
+  // Initialize Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = initGoogleAuth(
+      (user, token) => {
+        setGoogleUser(user);
+        setHasToken(Boolean(token));
+      },
+      () => {
+        setGoogleUser(null);
+        setHasToken(false);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleApiError = useCallback((err: unknown, fallbackMessage: string) => {
+    if (err instanceof SheetsApiError && err.status === 401) {
+      clearCachedToken();
+      setHasToken(false);
+      setSheetError('สิทธิ์เข้าถึง Google Sheets หมดอายุแล้ว กรุณากด Sign in with Google ใหม่อีกครั้ง');
+      return;
+    }
+    const msg = err instanceof Error ? err.message : fallbackMessage;
+    setSheetError(msg || fallbackMessage);
+  }, []);
+
+  const syncMappingWithHeaders = useCallback((headers: string[]) => {
+    setMapping((prev) => {
+      const inferred = inferColumnMapping(headers);
+      const next = { ...EMPTY_MAPPING };
+      (Object.keys(next) as Array<keyof SheetColumnMapping>).forEach((key) => {
+        if (prev[key] && headers.includes(prev[key])) {
+          next[key] = prev[key];
+        } else {
+          next[key] = inferred[key];
+        }
+      });
+      return next;
+    });
+  }, []);
+
+  const handleConnectSpreadsheet = useCallback(
+    async (urlOrId: string, preferredTab?: string) => {
+      const token = getAccessToken();
+      if (!token) {
+        setHasToken(false);
+        return;
+      }
+      const spreadsheetId = extractSpreadsheetId(urlOrId);
+      if (!spreadsheetId) {
+        setSheetError('รูปแบบ URL หรือ Spreadsheet ID ไม่ถูกต้อง');
+        return;
+      }
+      setIsLoadingSheet(true);
+      setSheetError(null);
+      try {
+        const data = await loadSpreadsheetAndTab(token, spreadsheetId, preferredTab);
+        setSheetData(data);
+        localStorage.setItem(STORAGE_SHEET_ID_KEY, data.spreadsheetId);
+        syncMappingWithHeaders(data.headers);
+      } catch (err) {
+        handleApiError(err, 'ไม่สามารถโหลดข้อมูลจาก Google Sheets ได้');
+      } finally {
+        setIsLoadingSheet(false);
+      }
+    },
+    [handleApiError, syncMappingWithHeaders]
+  );
+
+  const handleSignIn = async () => {
+    setIsAuthenticating(true);
+    setSheetError(null);
+    try {
+      const { user } = await signInWithGoogleSheets();
+      setGoogleUser(user);
+      setHasToken(true);
+      const lastId = localStorage.getItem(STORAGE_SHEET_ID_KEY);
+      if (lastId) {
+        await handleConnectSpreadsheet(lastId);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'การเข้าสู่ระบบไม่สำเร็จ';
+      setSheetError(msg);
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutGoogle();
+    setGoogleUser(null);
+    setHasToken(false);
+    setSheetData(null);
+    setSheetError(null);
+  };
+
+  const handleCreateSpreadsheet = async () => {
+    const token = getAccessToken();
+    if (!token) {
+      setHasToken(false);
+      return;
+    }
+    setIsLoadingSheet(true);
+    setSheetError(null);
+    try {
+      const data = await createRegistrationSpreadsheet(token, hotelSettings.hotelName);
+      setSheetData(data);
+      localStorage.setItem(STORAGE_SHEET_ID_KEY, data.spreadsheetId);
+      syncMappingWithHeaders(data.headers);
+      showToast('สร้างไฟล์ Google Sheets ใหม่เรียบร้อยแล้ว');
+    } catch (err) {
+      handleApiError(err, 'ไม่สามารถสร้างไฟล์ Google Sheets ใหม่ได้');
+    } finally {
+      setIsLoadingSheet(false);
+    }
+  };
+
+  const handleSelectTab = async (tabName: string) => {
+    if (!sheetData) return;
+    await handleConnectSpreadsheet(sheetData.spreadsheetId, tabName);
+  };
+
+  const handleRefreshSheet = async () => {
+    if (!sheetData) return;
+    await handleConnectSpreadsheet(sheetData.spreadsheetId, sheetData.selectedTab);
+  };
+
+  const handleDisconnectSheet = () => {
+    setSheetData(null);
+    setSelectedBatchIndices([]);
+    setBatchGuests(null);
+    localStorage.removeItem(STORAGE_SHEET_ID_KEY);
+    setGuest((prev) => ({ ...prev, rowNumber: undefined }));
+  };
+
+  const handleSelectGuestRow = (rowIndexZeroBased: number) => {
+    if (!sheetData) return;
+    const row = sheetData.rows[rowIndexZeroBased];
+    if (!row) return;
+    const sheetRowNumber = rowIndexZeroBased + 2;
+    const loaded = rowToGuestRegistration(
+      row,
+      sheetRowNumber,
+      sheetData.headers,
+      mapping,
+      createDefaultGuest()
+    );
+    setBatchGuests(null);
+    setGuest(loaded);
+    showToast(`โหลดข้อมูล "${loaded.guestName || `แถวที่ ${sheetRowNumber}`}" ลงใบลงทะเบียนแล้ว`);
+  };
+
+  const buildGuestsFromIndices = useCallback(
+    (indices: number[]): GuestRegistration[] => {
+      if (!sheetData) return [];
+      return indices
+        .map((idx) => {
+          const row = sheetData.rows[idx];
+          if (!row) return null;
+          return rowToGuestRegistration(
+            row,
+            idx + 2,
+            sheetData.headers,
+            mapping,
+            createDefaultGuest()
+          );
+        })
+        .filter((item): item is GuestRegistration => item !== null);
+    },
+    [sheetData, mapping]
+  );
+
+  const handleConfirmSaveToSheet = async () => {
+    if (!sheetData) return;
+    const token = getAccessToken();
+    if (!token) {
+      setConfirmSaveOpen(false);
+      setHasToken(false);
+      return;
+    }
+    setIsSavingToSheet(true);
+    setSheetError(null);
+    try {
+      if (guest.rowNumber) {
+        await updateGuestRowInSheet(
+          token,
+          sheetData.spreadsheetId,
+          sheetData.selectedTab,
+          guest.rowNumber,
+          sheetData.headers,
+          mapping,
+          guest
+        );
+        showToast(`อัปเดตข้อมูลแถวที่ ${guest.rowNumber} ใน Google Sheets เรียบร้อย`);
+      } else {
+        await appendGuestToSheet(
+          token,
+          sheetData.spreadsheetId,
+          sheetData.selectedTab,
+          sheetData.headers,
+          mapping,
+          guest
+        );
+        showToast('บันทึกข้อมูลผู้เข้าพักลง Google Sheets เรียบร้อยแล้ว');
+      }
+      setConfirmSaveOpen(false);
+      await handleConnectSpreadsheet(sheetData.spreadsheetId, sheetData.selectedTab);
+    } catch (err) {
+      setConfirmSaveOpen(false);
+      handleApiError(err, 'ไม่สามารถบันทึกข้อมูลลง Google Sheets ได้');
+    } finally {
+      setIsSavingToSheet(false);
+    }
+  };
+
+  // Template management handlers
+  const handleSaveTemplate = (name: string) => {
+    const newTpl: PolicyTemplate = {
+      id: `custom-tpl-${Date.now()}`,
+      name,
+      isBuiltIn: false,
+      customInfoTitle: hotelSettings.customInfoTitle,
+      customInfoTitleEn: hotelSettings.customInfoTitleEn,
+      customInfoItems: hotelSettings.customInfoItems.map((i) => ({ ...i })),
+      policiesTitle: hotelSettings.policiesTitle,
+      policiesTitleEn: hotelSettings.policiesTitleEn,
+      policies: hotelSettings.policies.map((p) => ({ ...p })),
+      acknowledgementText: hotelSettings.acknowledgementText,
+      acknowledgementTextEn: hotelSettings.acknowledgementTextEn,
+    };
+    setSavedTemplates((prev) => [newTpl, ...prev]);
+    showToast(`บันทึกเทมเพลต "${name}" แล้ว`);
+  };
+
+  const handleApplyTemplate = (template: PolicyTemplate) => {
+    setHotelSettings((prev) => ({
+      ...prev,
+      customInfoTitle: template.customInfoTitle,
+      customInfoTitleEn: template.customInfoTitleEn,
+      customInfoItems: template.customInfoItems.map((i) => ({
+        ...i,
+        id: `info-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      })),
+      policiesTitle: template.policiesTitle,
+      policiesTitleEn: template.policiesTitleEn,
+      policies: template.policies.map((p) => ({
+        ...p,
+        id: `pol-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      })),
+      acknowledgementText: template.acknowledgementText,
+      acknowledgementTextEn: template.acknowledgementTextEn,
+    }));
+    showToast(`นำเทมเพลต "${template.name}" มาใช้งานแล้ว`);
+  };
+
+  const handleDeleteTemplate = (templateId: string) => {
+    setSavedTemplates((prev) => prev.filter((t) => t.id !== templateId));
+    showToast('ลบเทมเพลตเรียบร้อยแล้ว');
+  };
+
+  const handleLanguageChange = (mode: LanguageMode) => {
+    setHotelSettings((prev) => ({ ...prev, languageMode: mode }));
+  };
+
+  const activeBatchList = useMemo(() => {
+    if (batchGuests && batchGuests.length > 0) return batchGuests;
+    return null;
+  }, [batchGuests]);
+
+  const handleExportPdf = useCallback(
+    async (triggeredByPrintFallback = false) => {
+      if (isExportingPdf) return;
+      setIsExportingPdf(true);
+      try {
+        if (activeBatchList && activeBatchList.length > 0) {
+          const els = batchCardRefs.current
+            .slice(0, activeBatchList.length)
+            .filter((el): el is HTMLElement => el !== null);
+          if (els.length === 0) return;
+          const prefix =
+            documentMode === 'invoice'
+              ? 'Invoices'
+              : documentMode === 'confirmation'
+              ? 'Confirmations'
+              : 'Registrations';
+          await exportMultipleRegistrationCardsToPdf(
+            els,
+            `TheMudEcoHotel-${prefix}-${els.length}guests.pdf`
+          );
+          showToast(`ดาวน์โหลด PDF รวม ${els.length} การจองเรียบร้อยแล้ว`);
+        } else {
+          if (!cardRef.current) return;
+          const safeName = (guest.guestName || guest.invoiceNo || guest.registrationNo || 'guest')
+            .trim()
+            .replace(/[^a-zA-Z0-9ก-๙_-]+/g, '-');
+          const prefix =
+            documentMode === 'invoice'
+              ? 'Invoice'
+              : documentMode === 'confirmation'
+              ? 'Confirmation'
+              : 'Registration';
+          await exportRegistrationCardToPdf(
+            cardRef.current,
+            `TheMudEcoHotel-${prefix}-${safeName}.pdf`
+          );
+          if (triggeredByPrintFallback) {
+            showToast(
+              'สร้างและดาวน์โหลดไฟล์ PDF ขนาด A4 ให้แล้ว (เปิดไฟล์ PDF เพื่อสั่งพิมพ์ได้ทันที)'
+            );
+          } else {
+            showToast('ดาวน์โหลดไฟล์ PDF ขนาด A4 เรียบร้อยแล้ว');
+          }
+        }
+      } catch {
+        showToast('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองเปิดแอปในแท็บใหม่เพื่อสั่งพิมพ์');
+      } finally {
+        setIsExportingPdf(false);
+      }
+    },
+    [
+      activeBatchList,
+      documentMode,
+      guest.guestName,
+      guest.registrationNo,
+      isExportingPdf,
+      showToast,
+    ]
+  );
+
+  const triggerPrint = useCallback(() => {
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+
+    const startTime = performance.now();
+    let printErrored = false;
+    try {
+      window.print();
+    } catch {
+      printErrored = true;
+    } finally {
+      window.removeEventListener('beforeprint', onBeforePrint);
+    }
+
+    const elapsed = performance.now() - startTime;
+    const isEmbedded = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+    if (printErrored || (isEmbedded && !beforePrintFired && elapsed < 60)) {
+      setPrintModalOpen(true);
+    }
+  }, []);
+
+  const handlePrint = () => {
+    triggerPrint();
+  };
+
+  const handleBatchPrint = (indices: number[]) => {
+    const guestsList = buildGuestsFromIndices(indices);
+    if (guestsList.length === 0) return;
+    batchCardRefs.current.length = guestsList.length;
+    flushSync(() => {
+      setBatchGuests(guestsList);
+    });
+    triggerPrint();
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F5F7] text-slate-900">
+      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 border-b border-slate-200 bg-white px-6 py-3.5 no-print">
+        {/* Zone 1: Single-element Brand Wordmark */}
+        <span className="font-serif-display text-xl font-bold tracking-tight text-slate-950 whitespace-nowrap shrink-0">
+          The Mud Eco Hotel
+        </span>
+
+        {/* Zone 2: Concise single-line navigation tabs */}
+        <nav
+          className="flex items-center gap-6 overflow-x-auto text-sm font-medium"
+          aria-label="Workspace Navigation"
+        >
+          {(
+            [
+              { id: 'guest', label: 'ข้อมูลผู้เข้าพัก' },
+              { id: 'confirmation', label: 'Reservation Confirmation' },
+              { id: 'invoice', label: 'Invoice' },
+              { id: 'hotel', label: 'ตั้งค่าโรงแรมและนโยบาย' },
+              { id: 'sheets', label: 'Google Sheets' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id === 'guest') setDocumentMode('registration');
+                  if (tab.id === 'confirmation') setDocumentMode('confirmation');
+                  if (tab.id === 'invoice') setDocumentMode('invoice');
+                }}
+                className={`border-b-2 py-1 text-sm transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'border-slate-900 font-semibold text-slate-950'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: 1 Primary CTA */}
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={isExportingPdf}
+            className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Printer className="h-4 w-4" />
+            {isExportingPdf
+              ? 'กำลังเตรียมไฟล์ A4...'
+              : activeBatchList
+              ? `พิมพ์ทั้งหมด (${activeBatchList.length} ใบ)`
+              : documentMode === 'invoice'
+              ? 'พิมพ์ Invoice A4'
+              : documentMode === 'confirmation'
+              ? 'พิมพ์ Confirmation A4'
+              : 'พิมพ์ใบลงทะเบียน A4'}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <main className="flex flex-1 flex-col lg:flex-row lg:h-[calc(100vh-61px)] lg:overflow-hidden">
+        {/* Left Editor Panel */}
+        <aside className="w-full lg:w-[470px] xl:w-[510px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white overflow-y-auto px-5 py-5 sm:px-6 no-print">
+          {(activeTab === 'guest' ||
+            activeTab === 'confirmation' ||
+            activeTab === 'invoice') && (
+            <GuestEditorPanel
+              guest={guest}
+              documentMode={documentMode}
+              onChange={setGuest}
+              onResetGuest={() => setGuest(createDefaultGuest())}
+              onOpenSignaturePad={() => setSignatureModalOpen(true)}
+              isSheetConnected={Boolean(hasToken && sheetData)}
+              onRequestSaveToSheet={() => setConfirmSaveOpen(true)}
+            />
+          )}
+
+          {activeTab === 'hotel' && (
+            <HotelSettingsPanel
+              settings={hotelSettings}
+              onChange={setHotelSettings}
+              savedTemplates={savedTemplates}
+              onSaveTemplate={handleSaveTemplate}
+              onApplyTemplate={handleApplyTemplate}
+              onDeleteTemplate={handleDeleteTemplate}
+            />
+          )}
+
+          {activeTab === 'sheets' && (
+            <GoogleSheetsPanel
+              user={googleUser}
+              hasToken={hasToken}
+              isAuthenticating={isAuthenticating}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              sheetData={sheetData}
+              isLoadingSheet={isLoadingSheet}
+              sheetError={sheetError}
+              mapping={mapping}
+              onChangeMapping={setMapping}
+              onConnectSpreadsheet={handleConnectSpreadsheet}
+              onCreateSpreadsheet={handleCreateSpreadsheet}
+              onSelectTab={handleSelectTab}
+              onRefreshSheet={handleRefreshSheet}
+              onDisconnectSheet={handleDisconnectSheet}
+              onSelectGuestRow={handleSelectGuestRow}
+              onRequestSaveCurrentGuest={() => setConfirmSaveOpen(true)}
+              selectedRowNumber={guest.rowNumber}
+              selectedBatchIndices={selectedBatchIndices}
+              onChangeBatchIndices={setSelectedBatchIndices}
+              onBatchPrint={handleBatchPrint}
+            />
+          )}
+        </aside>
+
+        {/* Right Live Vertical A4 Portrait Document Preview */}
+        <section className="flex-1 overflow-auto bg-[#E8EAEE] p-4 sm:p-6 lg:p-8 print-only-container">
+          {/* Preview Toolbar: Pre-Print Language Switcher & Zoom */}
+          <div className="mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 no-print">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span className="font-medium text-slate-800">
+                {activeBatchList
+                  ? `ชุดพิมพ์หลายรายการ (${activeBatchList.length} ใบ)`
+                  : 'เอกสารแนวตั้ง A4'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">210 × 297 mm</span>
+              {activeBatchList && (
+                <button
+                  type="button"
+                  onClick={() => setBatchGuests(null)}
+                  className="ml-1 inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="h-3 w-3" />
+                  กลับสู่ใบเดี่ยว
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Document Type Switcher (Registration / Confirmation / Invoice) */}
+              <div
+                className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
+                role="group"
+                aria-label="ประเภทเอกสาร"
+              >
+                {(
+                  [
+                    { id: 'registration', label: 'Registration' },
+                    { id: 'confirmation', label: 'Confirmation' },
+                    { id: 'invoice', label: 'Invoice' },
+                  ] as const
+                ).map((modeItem) => (
+                  <button
+                    key={modeItem.id}
+                    type="button"
+                    onClick={() => {
+                      setDocumentMode(modeItem.id);
+                      if (
+                        activeTab === 'guest' ||
+                        activeTab === 'confirmation' ||
+                        activeTab === 'invoice'
+                      ) {
+                        setActiveTab(
+                          modeItem.id === 'registration' ? 'guest' : modeItem.id
+                        );
+                      }
+                    }}
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      documentMode === modeItem.id
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {modeItem.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Language Selector Before Printing */}
+              <div
+                className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
+                role="group"
+                aria-label="เลือกภาษาเอกสารก่อนพิมพ์"
+              >
+                {(
+                  [
+                    { id: 'bilingual', label: 'ไทย / EN' },
+                    { id: 'th', label: 'ภาษาไทย' },
+                    { id: 'en', label: 'English' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleLanguageChange(item.id)}
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      hotelSettings.languageMode === item.id
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Direct PDF Download Button */}
+              <button
+                type="button"
+                onClick={() => handleExportPdf(false)}
+                disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                {isExportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF'}
+              </button>
+
+              {/* Zoom Selector */}
+              <div className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5">
+                {[65, 80, 95, 100].map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setPreviewZoom(z)}
+                    className={`rounded px-2 py-1 text-xs font-mono-tabular transition-colors whitespace-nowrap ${
+                      previewZoom === z
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {z}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Scaled A4 Sheet Container (Single or Batch) */}
+          {activeBatchList ? (
+            <div className="flex flex-col items-center gap-6">
+              {activeBatchList.map((batchGuest, idx) => (
+                <div
+                  key={`${batchGuest.id}-${idx}`}
+                  className="a4-sheet-wrapper origin-top transition-transform duration-150"
+                  style={{
+                    transform: `scale(${previewZoom / 100})`,
+                    marginBottom:
+                      previewZoom < 100
+                        ? `calc((${previewZoom / 100} - 1) * 297mm)`
+                        : '0px',
+                  }}
+                >
+                  <PrintableRegistrationCard
+                    guest={batchGuest}
+                    settings={hotelSettings}
+                    documentMode={documentMode}
+                    cardRef={(el) => {
+                      batchCardRefs.current[idx] = el;
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <div
+                className="a4-sheet-wrapper origin-top transition-transform duration-150"
+                style={{
+                  transform: `scale(${previewZoom / 100})`,
+                  marginBottom:
+                    previewZoom < 100
+                      ? `calc((${previewZoom / 100} - 1) * 297mm)`
+                      : '0px',
+                }}
+              >
+                <PrintableRegistrationCard
+                  guest={guest}
+                  settings={hotelSettings}
+                  documentMode={documentMode}
+                  cardRef={cardRef}
+                />
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Digital Signature Pad Modal */}
+      <SignaturePadModal
+        open={signatureModalOpen}
+        initialDataUrl={guest.signatureDataUrl}
+        onSave={(dataUrl) => setGuest((prev) => ({ ...prev, signatureDataUrl: dataUrl }))}
+        onClose={() => setSignatureModalOpen(false)}
+      />
+
+      {/* Explicit Confirmation Modal Before Writing to Google Sheets */}
+      <ConfirmDialog
+        open={confirmSaveOpen}
+        title={
+          guest.rowNumber
+            ? `ยืนยันการอัปเดตข้อมูลแถวที่ ${guest.rowNumber} ใน Google Sheets?`
+            : 'ยืนยันการเพิ่มข้อมูลผู้เข้าพักลง Google Sheets?'
+        }
+        description={
+          guest.rowNumber
+            ? 'ระบบจะเขียนทับข้อมูลแถวเดิมในไฟล์ Google Sheets ของคุณด้วยข้อมูลปัจจุบัน'
+            : 'ระบบจะเพิ่มแถวข้อมูลผู้เข้าพักรายใหม่ต่อท้ายตารางใน Google Sheets ของคุณ'
+        }
+        details={[
+          {
+            label: 'ไฟล์สเปรดชีต',
+            value: sheetData?.spreadsheetTitle || '—',
+          },
+          {
+            label: 'แท็บชีต',
+            value: sheetData?.selectedTab || '—',
+          },
+          {
+            label: 'ชื่อผู้เข้าพัก',
+            value: guest.guestName || '(ยังไม่ระบุชื่อ)',
+          },
+          {
+            label: 'ห้องพัก / OTA',
+            value: `${guest.roomNumber || '—'} · ${guest.otaChannel || '—'}`,
+          },
+          {
+            label: 'วันเข้าพัก',
+            value: `${formatDisplayDate(guest.checkInDate)} → ${formatDisplayDate(
+              guest.checkOutDate
+            )}`,
+          },
+        ]}
+        confirmLabel={guest.rowNumber ? 'ยืนยันอัปเดตข้อมูล' : 'ยืนยันบันทึกลงชีต'}
+        isBusy={isSavingToSheet}
+        onConfirm={handleConfirmSaveToSheet}
+        onCancel={() => setConfirmSaveOpen(false)}
+      />
+
+      {/* Print Fallback Modal when Embedded Preview Blocks window.print() */}
+      <PrintFallbackModal
+        open={printModalOpen}
+        appUrl={`${window.location.origin}${window.location.pathname}`}
+        isExportingPdf={isExportingPdf}
+        onDownloadPdf={() => handleExportPdf(false)}
+        onClose={() => setPrintModalOpen(false)}
+      />
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 rounded-md bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg no-print"
+        >
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}

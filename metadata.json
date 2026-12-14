@@ -1,0 +1,6 @@
+{
+  "name": "RegisDesk — Hotel Guest Registration & Print Studio",
+  "description": "Create, customize, and print vertical A4 hotel guest registration cards with logo upload, editable hotel policies, guest signature, and Google Sheets integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
