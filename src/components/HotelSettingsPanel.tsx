@@ -537,6 +537,20 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
           </button>
         </form>
 
+        <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+          <span className="text-[11px] text-slate-600">
+            ต้องการอัปเดตกฎข้อ 1–{settings.policies.length} ปัจจุบันเข้าเทมเพลต &ldquo;ของฉัน&rdquo;?
+          </span>
+          <button
+            type="button"
+            onClick={() => onSaveTemplate('ของฉัน')}
+            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
+          >
+            <BookmarkPlus className="h-3 w-3" />
+            บันทึกเป็น &ldquo;ของฉัน&rdquo;
+          </button>
+        </div>
+
         <div className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white overflow-hidden">
           {allTemplates.map((tpl) => {
             const isApplied = appliedTemplateId === tpl.id;

@@ -106,14 +106,41 @@ function loadStoredSettings(): HotelSettings {
   }
 }
 
-function loadStoredTemplates(): PolicyTemplate[] {
+function buildTemplateFromSettings(
+  name: string,
+  settings: HotelSettings,
+  id = `custom-tpl-${Date.now()}`
+): PolicyTemplate {
+  return {
+    id,
+    name,
+    isBuiltIn: false,
+    customInfoTitle: settings.customInfoTitle,
+    customInfoTitleEn: settings.customInfoTitleEn,
+    customInfoItems: settings.customInfoItems.map((i) => ({ ...i })),
+    policiesTitle: settings.policiesTitle,
+    policiesTitleEn: settings.policiesTitleEn,
+    policies: settings.policies.map((p) => ({ ...p })),
+    acknowledgementText: settings.acknowledgementText,
+    acknowledgementTextEn: settings.acknowledgementTextEn,
+  };
+}
+
+function loadStoredTemplates(initialSettings: HotelSettings): PolicyTemplate[] {
   try {
     const raw = localStorage.getItem(STORAGE_TEMPLATES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list: PolicyTemplate[] = Array.isArray(parsed) ? parsed : [];
+    const hasMine = list.some((t) => t.name.trim() === 'ของฉัน');
+    if (!hasMine) {
+      return [
+        buildTemplateFromSettings('ของฉัน', initialSettings, 'tpl-mine-custom'),
+        ...list,
+      ];
+    }
+    return list;
   } catch {
-    return [];
+    return [buildTemplateFromSettings('ของฉัน', initialSettings, 'tpl-mine-custom')];
   }
 }
 
@@ -137,7 +164,7 @@ export default function App() {
     loadStoredSettings()
   );
   const [savedTemplates, setSavedTemplates] = useState<PolicyTemplate[]>(() =>
-    loadStoredTemplates()
+    loadStoredTemplates(loadStoredSettings())
   );
   const [previewZoom, setPreviewZoom] = useState<number>(85);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
@@ -425,21 +452,17 @@ export default function App() {
 
   // Template management handlers
   const handleSaveTemplate = (name: string) => {
-    const newTpl: PolicyTemplate = {
-      id: `custom-tpl-${Date.now()}`,
-      name,
-      isBuiltIn: false,
-      customInfoTitle: hotelSettings.customInfoTitle,
-      customInfoTitleEn: hotelSettings.customInfoTitleEn,
-      customInfoItems: hotelSettings.customInfoItems.map((i) => ({ ...i })),
-      policiesTitle: hotelSettings.policiesTitle,
-      policiesTitleEn: hotelSettings.policiesTitleEn,
-      policies: hotelSettings.policies.map((p) => ({ ...p })),
-      acknowledgementText: hotelSettings.acknowledgementText,
-      acknowledgementTextEn: hotelSettings.acknowledgementTextEn,
-    };
-    setSavedTemplates((prev) => [newTpl, ...prev]);
-    showToast(`บันทึกเทมเพลต "${name}" แล้ว`);
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setSavedTemplates((prev) => {
+      const existing = prev.find((t) => t.name.trim() === trimmed);
+      if (existing) {
+        const updated = buildTemplateFromSettings(trimmed, hotelSettings, existing.id);
+        return prev.map((t) => (t.id === existing.id ? updated : t));
+      }
+      return [buildTemplateFromSettings(trimmed, hotelSettings), ...prev];
+    });
+    showToast(`บันทึกเทมเพลต "${trimmed}" เรียบร้อยแล้ว`);
   };
 
   const handleApplyTemplate = (template: PolicyTemplate) => {
