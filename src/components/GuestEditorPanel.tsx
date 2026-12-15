@@ -26,6 +26,7 @@ interface GuestEditorPanelProps {
   onOpenSignaturePad: () => void;
   isSheetConnected: boolean;
   onRequestSaveToSheet: () => void;
+  onOpenHotelSection?: (sectionId: string) => void;
 }
 
 export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
@@ -36,6 +37,7 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   onOpenSignaturePad,
   isSheetConnected,
   onRequestSaveToSheet,
+  onOpenHotelSection,
 }) => {
   const isConfirmation = documentMode === 'confirmation';
   const isInvoice = documentMode === 'invoice';
@@ -673,6 +675,56 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
           </section>
         </>
       ) : null}
+
+      {onOpenHotelSection && (
+        <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs text-slate-600">
+            {isInvoice
+              ? 'ต้องการแก้ไขหัวข้อ หรือข้อความท้าย Invoice?'
+              : isConfirmation
+              ? 'ต้องการเพิ่ม / แก้ไขหัวข้อเงื่อนไขใน Confirmation?'
+              : 'ต้องการเพิ่ม / ลบ / แก้ไข Hotel Information & Services หรือกฎ 1–10?'}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isConfirmation && !isInvoice && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenHotelSection('hotel-section-custom-info')}
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  แก้ไข Hotel Info &amp; Services
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenHotelSection('hotel-section-policies')}
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  แก้ไขกฎระเบียบ
+                </button>
+              </>
+            )}
+            {isConfirmation && (
+              <button
+                type="button"
+                onClick={() => onOpenHotelSection('hotel-section-confirmation')}
+                className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+              >
+                เพิ่ม / แก้ไขหัวข้อ Confirmation
+              </button>
+            )}
+            {isInvoice && (
+              <button
+                type="button"
+                onClick={() => onOpenHotelSection('hotel-section-invoice')}
+                className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+              >
+                แก้ไขหัวข้อ / ข้อความ Invoice
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

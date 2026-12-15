@@ -146,6 +146,12 @@ export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
   languageMode: 'en',
   showPassportField: true,
   showStaffVerifyLine: true,
+  guestInfoSectionTitle: 'ข้อมูลผู้เข้าพัก',
+  guestInfoSectionTitleEn: 'Guest Information',
+  billedToSectionTitle: 'เรียกเก็บเงินจาก / ข้อมูลผู้เข้าพัก',
+  billedToSectionTitleEn: 'Billed To / Guest Information',
+  stayDetailsSectionTitle: 'รายละเอียดการเข้าพักและการจอง',
+  stayDetailsSectionTitleEn: 'Stay & Reservation Details',
   customInfoTitle: 'ข้อมูลการเข้าพักและบริการของโรงแรม',
   customInfoTitleEn: 'Hotel Information & Services',
   customInfoItems: [
@@ -262,13 +268,21 @@ export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
         'The property is privately owned, and management room amenities are not included in the room rate. Any loss or damage will incur additional charges. Guests are responsible for all belongings and room property during their stay. Please check for any damages upon arrival.\n',
     },
   ],
+  confirmationRulesTitle: 'ข้อมูลและเงื่อนไขการเข้าพัก',
+  confirmationRulesTitleEn: 'Hotel Rules & Stay Information',
   confirmationRules: DEFAULT_CONFIRMATION_RULES,
   confirmationFooterNote:
     'ขอขอบคุณที่ไว้วางใจเลือกเข้าพักกับ The Mud Eco Hotel เรายินดีต้อนรับและพร้อมให้บริการท่าน',
   confirmationFooterNoteEn:
     'Thank you for choosing The Mud Eco Hotel. We look forward to welcoming you.',
+  footerContactLine:
+    'The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646',
   invoiceTitle: 'INVOICE',
   invoiceSubtitle: 'ใบแจ้งหนี้ / ใบเรียกเก็บเงิน',
+  invoiceItemsTitle: 'รายการค่าห้องพักและบริการ',
+  invoiceItemsTitleEn: 'Itemized Room & Service Charges',
+  invoicePaymentTitle: 'คำแนะนำการชำระเงินและหมายเหตุ',
+  invoicePaymentTitleEn: 'Payment Instructions & Terms',
   invoicePaymentNote:
     'กรุณาชำระเงินก่อนวันเช็คอินหรือชำระที่เคาน์เตอร์ต้อนรับ · สอบถามข้อมูลเพิ่มเติม โทร +66 62 061 2646 หรืออีเมล themud.reservation@gmail.com',
   invoicePaymentNoteEn:

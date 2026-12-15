@@ -64,12 +64,13 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
   const [copiedConfig, setCopiedConfig] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [showSectionTitles, setShowSectionTitles] = useState(false);
   const [restoredKey, setRestoredKey] = useState<
-    'policies' | 'confirmation' | 'invoice' | 'all' | null
+    'customInfo' | 'policies' | 'confirmation' | 'invoice' | 'all' | null
   >(null);
 
   const markRestored = (
-    key: 'policies' | 'confirmation' | 'invoice' | 'all',
+    key: 'customInfo' | 'policies' | 'confirmation' | 'invoice' | 'all',
     toastText: string
   ) => {
     setRestoredKey(key);
@@ -163,6 +164,26 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
     );
   };
 
+  const moveCustomInfo = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= settings.customInfoItems.length) return;
+    const copy = [...settings.customInfoItems];
+    const [removed] = copy.splice(index, 1);
+    copy.splice(target, 0, removed);
+    update('customInfoItems', copy);
+  };
+
+  const restoreDefaultCustomInfo = () => {
+    const fresh = cloneDefaultHotelSettings();
+    onChange({
+      ...settings,
+      customInfoTitle: fresh.customInfoTitle,
+      customInfoTitleEn: fresh.customInfoTitleEn,
+      customInfoItems: fresh.customInfoItems,
+    });
+    markRestored('customInfo', 'คืนค่าหัวข้อ Hotel Information & Services เป็นค่าเริ่มต้นแล้ว');
+  };
+
   const addPolicy = () => {
     const item: HotelPolicyItem = {
       id: `pol-${Date.now()}`,
@@ -214,9 +235,20 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   };
 
   const activeConfirmationRules =
-    settings.confirmationRules && settings.confirmationRules.length > 0
+    settings.confirmationRules !== undefined
       ? settings.confirmationRules
       : DEFAULT_CONFIRMATION_RULES;
+
+  const addConfirmationRule = () => {
+    const item: HotelPolicyItem = {
+      id: `conf-${Date.now()}`,
+      title: '',
+      titleEn: '',
+      description: '',
+      descriptionEn: '',
+    };
+    update('confirmationRules', [...activeConfirmationRules, item]);
+  };
 
   const updateConfirmationRule = (id: string, patch: Partial<HotelPolicyItem>) => {
     update(
@@ -227,15 +259,34 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
     );
   };
 
+  const removeConfirmationRule = (id: string) => {
+    update(
+      'confirmationRules',
+      activeConfirmationRules.filter((rule) => rule.id !== id)
+    );
+  };
+
+  const moveConfirmationRule = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= activeConfirmationRules.length) return;
+    const copy = [...activeConfirmationRules];
+    const [removed] = copy.splice(index, 1);
+    copy.splice(target, 0, removed);
+    update('confirmationRules', copy);
+  };
+
   const restoreDefaultConfirmationRules = () => {
     const fresh = cloneDefaultHotelSettings();
     onChange({
       ...settings,
       confirmationTitle: fresh.confirmationTitle,
       confirmationSubtitle: fresh.confirmationSubtitle,
+      confirmationRulesTitle: fresh.confirmationRulesTitle,
+      confirmationRulesTitleEn: fresh.confirmationRulesTitleEn,
       confirmationRules: fresh.confirmationRules,
       confirmationFooterNote: fresh.confirmationFooterNote,
       confirmationFooterNoteEn: fresh.confirmationFooterNoteEn,
+      footerContactLine: fresh.footerContactLine,
     });
     markRestored('confirmation', 'คืนค่าเงื่อนไข Reservation Confirmation เป็นค่าเริ่มต้นแล้ว');
   };
@@ -528,6 +579,144 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
             </label>
           </div>
         </div>
+
+        {/* Editable Document Names & Section Headings */}
+        <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-slate-800">
+                ปรับชื่อเอกสารและหัวข้อส่วนต่าง ๆ บนกระดาษ
+              </p>
+              <p className="text-[11px] text-slate-500">
+                เช่น GUEST REGISTRATION CARD, GUEST INFORMATION, STAY &amp; RESERVATION DETAILS
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSectionTitles((prev) => !prev)}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+            >
+              {showSectionTitles ? 'ซ่อนหัวข้อ' : 'แก้ไขหัวข้อ'}
+            </button>
+          </div>
+
+          {showSectionTitles && (
+            <div className="space-y-2.5 border-t border-slate-200 pt-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Registration (EN)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.documentTitle}
+                    onChange={(e) => update('documentTitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Registration (ไทย)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.documentSubtitle}
+                    onChange={(e) => update('documentSubtitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Confirmation (EN)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.confirmationTitle ?? 'RESERVATION CONFIRMATION'}
+                    onChange={(e) => update('confirmationTitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Confirmation (ไทย)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.confirmationSubtitle ?? 'ใบยืนยันการจองห้องพัก'}
+                    onChange={(e) => update('confirmationSubtitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Invoice (EN)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.invoiceTitle ?? 'INVOICE'}
+                    onChange={(e) => update('invoiceTitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวเอกสาร Invoice (ไทย)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.invoiceSubtitle ?? 'ใบแจ้งหนี้ / ใบเรียกเก็บเงิน'}
+                    onChange={(e) => update('invoiceSubtitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวข้อข้อมูลผู้เข้าพัก (ไทย)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.guestInfoSectionTitle ?? 'ข้อมูลผู้เข้าพัก'}
+                    onChange={(e) => update('guestInfoSectionTitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    Guest Info Section (EN)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.guestInfoSectionTitleEn ?? 'Guest Information'}
+                    onChange={(e) => update('guestInfoSectionTitleEn', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    หัวข้อรายละเอียดการเข้าพัก (ไทย)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.stayDetailsSectionTitle ?? 'รายละเอียดการเข้าพักและการจอง'}
+                    onChange={(e) => update('stayDetailsSectionTitle', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    Stay Details Section (EN)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.stayDetailsSectionTitleEn ?? 'Stay & Reservation Details'}
+                    onChange={(e) => update('stayDetailsSectionTitleEn', e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       <hr className="border-slate-200" />
@@ -631,25 +820,48 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
 
       <hr className="border-slate-200" />
 
-      {/* Section 5: Free-form Custom Hotel Info Blocks (TH + EN) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+      {/* Section 5: Free-form Custom Hotel Info Blocks (HOTEL INFORMATION & SERVICES) */}
+      <section id="hotel-section-custom-info" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              05. ข้อมูลเพิ่มเติมบนใบลงทะเบียน (ไทย / EN)
+              05. Hotel Information &amp; Services / ข้อมูลเพิ่มเติม (ไทย / EN)
             </h3>
             <p className="text-xs text-slate-500">
-              ใส่ข้อความได้ทั้งภาษาไทยและภาษาอังกฤษเพื่อแสดงผลตามภาษาที่เลือกก่อนพิมพ์
+              เพิ่ม แก้ไข ลบ และจัดลำดับหัวข้อย่อยได้อิสระ (เช่น เวลาเช็คอิน อาหารเช้า Wi-Fi รถรับส่ง)
             </p>
           </div>
-          <button
-            type="button"
-            onClick={addCustomInfo}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            เพิ่มข้อมูล
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={restoreDefaultCustomInfo}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                restoredKey === 'customInfo'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {restoredKey === 'customInfo' ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  คืนค่าแล้ว
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  ค่าเริ่มต้น
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={addCustomInfo}
+              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              เพิ่มหัวข้อ
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -657,7 +869,7 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
             type="text"
             value={settings.customInfoTitle}
             onChange={(e) => update('customInfoTitle', e.target.value)}
-            placeholder="หัวข้อภาษาไทย"
+            placeholder="หัวข้อส่วนนี้ (ภาษาไทย)"
             className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
           />
           <input
@@ -670,30 +882,53 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
         </div>
 
         <div className="space-y-2.5">
-          {settings.customInfoItems.map((item) => (
+          {settings.customInfoItems.map((item, index) => (
             <div
               key={item.id}
               className="rounded-md border border-slate-200 bg-white p-3 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-slate-500">
-                  รายการข้อมูลเพิ่มเติม
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  หัวข้อที่ {index + 1}
+                  {item.labelEn || item.label
+                    ? ` · ${item.labelEn || item.label}`
+                    : ''}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => removeCustomInfo(item.id)}
-                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  aria-label="ลบข้อมูลนี้"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => moveCustomInfo(index, -1)}
+                    disabled={index === 0}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                    aria-label="เลื่อนขึ้น"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveCustomInfo(index, 1)}
+                    disabled={index === settings.customInfoItems.length - 1}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                    aria-label="เลื่อนลง"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeCustomInfo(item.id)}
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    aria-label="ลบข้อมูลนี้"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
                   value={item.label}
                   onChange={(e) => updateCustomInfo(item.id, { label: e.target.value })}
-                  placeholder="หัวข้อ (ไทย)"
+                  placeholder="ชื่อหัวข้อ (ไทย)"
                   className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
                 <input
@@ -703,26 +938,26 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
                   placeholder="Label (English)"
                   className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={item.value}
                   onChange={(e) => updateCustomInfo(item.id, { value: e.target.value })}
                   placeholder="รายละเอียด (ไทย)"
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:border-slate-900 focus:outline-none"
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs leading-relaxed text-slate-700 focus:border-slate-900 focus:outline-none"
                 />
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={item.valueEn || ''}
                   onChange={(e) => updateCustomInfo(item.id, { valueEn: e.target.value })}
                   placeholder="Details (English)"
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 focus:border-slate-900 focus:outline-none"
+                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs leading-relaxed text-slate-700 focus:border-slate-900 focus:outline-none"
                 />
               </div>
             </div>
           ))}
           {settings.customInfoItems.length === 0 && (
             <p className="rounded-md border border-dashed border-slate-300 py-4 text-center text-xs text-slate-400">
-              ไม่มีข้อมูลเพิ่มเติม (กด &ldquo;เพิ่มข้อมูล&rdquo; หากต้องการเพิ่มหัวข้อใหม่)
+              ไม่มีข้อมูลเพิ่มเติม (กด &ldquo;เพิ่มหัวข้อ&rdquo; หากต้องการเพิ่มหัวข้อใหม่)
             </p>
           )}
         </div>
@@ -731,14 +966,14 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
       <hr className="border-slate-200" />
 
       {/* Section 6: Editable Hotel Rules & Policies (TH + EN) */}
-      <section className="space-y-3">
+      <section id="hotel-section-policies" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              06. กฎระเบียบและนโยบายของโรงแรม (ไทย / EN)
+              06. Hotel Rules &amp; Policies / กฎระเบียบและนโยบาย (ไทย / EN)
             </h3>
             <p className="text-xs text-slate-500">
-              แก้ไขข้อความได้ทั้ง 2 ภาษา และจัดลำดับข้อกำหนดได้อิสระ
+              เพิ่ม แก้ไข ลบ และจัดลำดับข้อกำหนดได้อิสระ
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -890,37 +1125,64 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
       <hr className="border-slate-200" />
 
       {/* Section 7: Reservation Confirmation Rules */}
-      <section className="space-y-3">
+      <section id="hotel-section-confirmation" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               07. เงื่อนไขสำหรับ Reservation Confirmation
             </h3>
             <p className="text-xs text-slate-500">
-              แก้ไขหัวข้อและเงื่อนไขการเช็คอินในใบยืนยันการจองสำหรับส่งลูกค้าได้
+              เพิ่ม แก้ไข ลบ และจัดลำดับหัวข้อเงื่อนไขในใบยืนยันการจองได้อิสระ
             </p>
           </div>
-          <button
-            type="button"
-            onClick={restoreDefaultConfirmationRules}
-            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-              restoredKey === 'confirmation'
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {restoredKey === 'confirmation' ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                คืนค่าแล้ว
-              </>
-            ) : (
-              <>
-                <RotateCcw className="h-3.5 w-3.5" />
-                ค่าเริ่มต้น Confirmation
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={restoreDefaultConfirmationRules}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                restoredKey === 'confirmation'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {restoredKey === 'confirmation' ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  คืนค่าแล้ว
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  ค่าเริ่มต้น Confirmation
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={addConfirmationRule}
+              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              เพิ่มหัวข้อ
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            value={settings.confirmationRulesTitle ?? 'ข้อมูลและเงื่อนไขการเข้าพัก'}
+            onChange={(e) => update('confirmationRulesTitle', e.target.value)}
+            placeholder="หัวข้อส่วน Confirmation (ไทย)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
+          <input
+            type="text"
+            value={settings.confirmationRulesTitleEn ?? 'Hotel Rules & Stay Information'}
+            onChange={(e) => update('confirmationRulesTitleEn', e.target.value)}
+            placeholder="Confirmation Section Title (English)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
         </div>
 
         <div className="space-y-2.5">
@@ -929,9 +1191,39 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
               key={rule.id}
               className="rounded-md border border-slate-200 bg-white p-3 space-y-2"
             >
-              <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                หัวข้อที่ {index + 1}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  หัวข้อที่ {index + 1}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => moveConfirmationRule(index, -1)}
+                    disabled={index === 0}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                    aria-label="เลื่อนขึ้น"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveConfirmationRule(index, 1)}
+                    disabled={index === activeConfirmationRules.length - 1}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                    aria-label="เลื่อนลง"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeConfirmationRule(rule.id)}
+                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    aria-label="ลบหัวข้อนี้"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   type="text"
@@ -972,20 +1264,64 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
               />
             </div>
           ))}
+          {activeConfirmationRules.length === 0 && (
+            <p className="rounded-md border border-dashed border-slate-300 py-4 text-center text-xs text-slate-400">
+              ไม่มีหัวข้อเงื่อนไข Confirmation (กด &ldquo;เพิ่มหัวข้อ&rdquo; เพื่อเพิ่มใหม่)
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2 pt-1">
+          <label className="block text-xs font-medium text-slate-700">
+            ข้อความขอบคุณท้ายใบ Confirmation / Invoice และบรรทัดติดต่อ
+          </label>
+          <input
+            type="text"
+            value={
+              settings.confirmationFooterNote ??
+              DEFAULT_HOTEL_SETTINGS.confirmationFooterNote ??
+              ''
+            }
+            onChange={(e) => update('confirmationFooterNote', e.target.value)}
+            placeholder="ข้อความปิดท้าย (ภาษาไทย)"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-slate-900 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={
+              settings.confirmationFooterNoteEn ??
+              DEFAULT_HOTEL_SETTINGS.confirmationFooterNoteEn ??
+              ''
+            }
+            onChange={(e) => update('confirmationFooterNoteEn', e.target.value)}
+            placeholder="Closing Note (English)"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-slate-900 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={
+              settings.footerContactLine ??
+              DEFAULT_HOTEL_SETTINGS.footerContactLine ??
+              ''
+            }
+            onChange={(e) => update('footerContactLine', e.target.value)}
+            placeholder="บรรทัดติดต่อท้ายกระดาษ (เช่น The Mud Eco Hotel · Email · Tel)"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono-tabular text-slate-700 focus:border-slate-900 focus:outline-none"
+          />
         </div>
       </section>
 
       <hr className="border-slate-200" />
 
       {/* Section 8: Invoice Payment Instructions */}
-      <section className="space-y-3">
+      <section id="hotel-section-invoice" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              08. ข้อมูลการชำระเงินสำหรับ Invoice
+              08. หัวข้อและข้อมูลการชำระเงินสำหรับ Invoice
             </h3>
             <p className="text-xs text-slate-500">
-              ระบุเลขบัญชีธนาคาร หรือคำแนะนำการชำระเงินที่จะแสดงท้ายใบแจ้งหนี้
+              แก้ไขหัวข้อตารางรายการ หัวข้อหมายเหตุ และรายละเอียดเลขบัญชีธนาคารสำหรับ Invoice
             </p>
           </div>
           <button
@@ -996,6 +1332,10 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
                 ...settings,
                 invoiceTitle: fresh.invoiceTitle,
                 invoiceSubtitle: fresh.invoiceSubtitle,
+                invoiceItemsTitle: fresh.invoiceItemsTitle,
+                invoiceItemsTitleEn: fresh.invoiceItemsTitleEn,
+                invoicePaymentTitle: fresh.invoicePaymentTitle,
+                invoicePaymentTitleEn: fresh.invoicePaymentTitleEn,
                 invoicePaymentNote: fresh.invoicePaymentNote,
                 invoicePaymentNoteEn: fresh.invoicePaymentNoteEn,
               });
@@ -1019,6 +1359,37 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
               </>
             )}
           </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            value={settings.invoiceItemsTitle ?? 'รายการค่าห้องพักและบริการ'}
+            onChange={(e) => update('invoiceItemsTitle', e.target.value)}
+            placeholder="หัวข้อตารางค่าใช้จ่าย (ไทย)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
+          <input
+            type="text"
+            value={settings.invoiceItemsTitleEn ?? 'Itemized Room & Service Charges'}
+            onChange={(e) => update('invoiceItemsTitleEn', e.target.value)}
+            placeholder="Itemized Section Title (English)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
+          <input
+            type="text"
+            value={settings.invoicePaymentTitle ?? 'คำแนะนำการชำระเงินและหมายเหตุ'}
+            onChange={(e) => update('invoicePaymentTitle', e.target.value)}
+            placeholder="หัวข้อกล่องชำระเงิน (ไทย)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
+          <input
+            type="text"
+            value={settings.invoicePaymentTitleEn ?? 'Payment Instructions & Terms'}
+            onChange={(e) => update('invoicePaymentTitleEn', e.target.value)}
+            placeholder="Payment Box Title (English)"
+            className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-slate-900 focus:bg-white focus:outline-none"
+          />
         </div>
 
         <div className="space-y-2">

@@ -204,7 +204,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
       : activeDocTitleEn;
 
   const confirmationRules = (
-    settings.confirmationRules && settings.confirmationRules.length > 0
+    settings.confirmationRules !== undefined
       ? settings.confirmationRules
       : DEFAULT_CONFIRMATION_RULES
   ).filter(
@@ -216,6 +216,18 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
   );
 
   const displayAddress = pickPair(settings.address, settings.addressEn, ' · ');
+  const displayGuestInfoTitle = pickPair(
+    settings.guestInfoSectionTitle ?? 'ข้อมูลผู้เข้าพัก',
+    settings.guestInfoSectionTitleEn ?? 'Guest Information'
+  );
+  const displayBilledToTitle = pickPair(
+    settings.billedToSectionTitle ?? 'เรียกเก็บเงินจาก / ข้อมูลผู้เข้าพัก',
+    settings.billedToSectionTitleEn ?? 'Billed To / Guest Information'
+  );
+  const displayStayDetailsTitle = pickPair(
+    settings.stayDetailsSectionTitle ?? 'รายละเอียดการเข้าพักและการจอง',
+    settings.stayDetailsSectionTitleEn ?? 'Stay & Reservation Details'
+  );
   const displayCustomInfoTitle = pickPair(
     settings.customInfoTitle,
     settings.customInfoTitleEn
@@ -224,22 +236,37 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
     settings.policiesTitle,
     settings.policiesTitleEn
   );
+  const displayConfirmationRulesTitle = pickPair(
+    settings.confirmationRulesTitle ?? 'ข้อมูลและเงื่อนไขการเข้าพัก',
+    settings.confirmationRulesTitleEn ?? 'Hotel Rules & Stay Information'
+  );
+  const displayInvoiceItemsTitle = pickPair(
+    settings.invoiceItemsTitle ?? 'รายการค่าห้องพักและบริการ',
+    settings.invoiceItemsTitleEn ?? 'Itemized Room & Service Charges'
+  );
+  const displayInvoicePaymentTitle = pickPair(
+    settings.invoicePaymentTitle ?? 'คำแนะนำการชำระเงินและหมายเหตุ',
+    settings.invoicePaymentTitleEn ?? 'Payment Instructions & Terms'
+  );
   const displayAcknowledgement = pickPair(
     settings.acknowledgementText,
     settings.acknowledgementTextEn,
     ' / '
   );
   const displayConfirmationFooter = pickPair(
-    settings.confirmationFooterNote ||
+    settings.confirmationFooterNote ??
       'ขอขอบคุณที่ไว้วางใจเลือกเข้าพักกับ The Mud Eco Hotel เรายินดีต้อนรับและพร้อมให้บริการท่าน',
-    settings.confirmationFooterNoteEn ||
+    settings.confirmationFooterNoteEn ??
       'Thank you for choosing The Mud Eco Hotel. We look forward to welcoming you.',
     ' / '
   );
+  const displayFooterContactLine =
+    settings.footerContactLine ??
+    'The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646';
   const displayInvoicePaymentNote = pickPair(
-    settings.invoicePaymentNote ||
+    settings.invoicePaymentNote ??
       'กรุณาชำระเงินก่อนวันเช็คอินหรือชำระที่เคาน์เตอร์ต้อนรับ · โทร +66 62 061 2646 · อีเมล themud.reservation@gmail.com',
-    settings.invoicePaymentNoteEn ||
+    settings.invoicePaymentNoteEn ??
       'Please settle payment prior to check-in or at our Front Desk · Tel: +66 62 061 2646 · Email: themud.reservation@gmail.com',
     ' / '
   );
@@ -526,8 +553,9 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               style={{ fontSize: fs(11.3) }}
             >
               {isInvoice
-                ? t('เรียกเก็บเงินจาก / ข้อมูลผู้เข้าพัก', 'Billed To / Guest Information')
-                : t('ข้อมูลผู้เข้าพัก', 'Guest Information')}
+                ? displayBilledToTitle ||
+                  t('เรียกเก็บเงินจาก / ข้อมูลผู้เข้าพัก', 'Billed To / Guest Information')
+                : displayGuestInfoTitle || t('ข้อมูลผู้เข้าพัก', 'Guest Information')}
             </h2>
           </div>
 
@@ -604,7 +632,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               className="font-bold tracking-wide text-slate-900 uppercase"
               style={{ fontSize: fs(11.3) }}
             >
-              {t('รายละเอียดการเข้าพักและการจอง', 'Stay & Reservation Details')}
+              {displayStayDetailsTitle ||
+                t('รายละเอียดการเข้าพักและการจอง', 'Stay & Reservation Details')}
             </h2>
           </div>
 
@@ -784,7 +813,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 className="font-bold tracking-wide text-slate-900 uppercase"
                 style={{ fontSize: fs(11.3) }}
               >
-                {t('รายการค่าห้องพักและบริการ', 'Itemized Room & Service Charges')}
+                {displayInvoiceItemsTitle ||
+                  t('รายการค่าห้องพักและบริการ', 'Itemized Room & Service Charges')}
               </h2>
             </div>
 
@@ -932,7 +962,8 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                 className="font-bold uppercase tracking-wide text-slate-950 mb-0.5"
                 style={{ fontSize: fs(10.2) }}
               >
-                {t('คำแนะนำการชำระเงินและหมายเหตุ', 'Payment Instructions & Terms')}
+                {displayInvoicePaymentTitle ||
+                  t('คำแนะนำการชำระเงินและหมายเหตุ', 'Payment Instructions & Terms')}
               </div>
               <p className="whitespace-pre-line">{displayInvoicePaymentNote}</p>
               {guest.isNonRefundable && (
@@ -948,13 +979,15 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
           </section>
         ) : isConfirmation ? (
           /* Reservation Confirmation Rules & Information */
+          confirmationRules.length > 0 ? (
           <section className="space-y-2.5">
             <div className="mb-1 border-b border-slate-400 pb-1">
               <h2
                 className="font-bold tracking-wide text-slate-900 uppercase"
                 style={{ fontSize: fs(11.3) }}
               >
-                {t('ข้อมูลและเงื่อนไขการเข้าพัก', 'Hotel Rules & Stay Information')}
+                {displayConfirmationRulesTitle ||
+                  t('ข้อมูลและเงื่อนไขการเข้าพัก', 'Hotel Rules & Stay Information')}
               </h2>
             </div>
             <div className="space-y-2.5">
@@ -1028,6 +1061,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               })}
             </div>
           </section>
+          ) : null
         ) : (
           <>
             {/* Section 3: Customizable Hotel Extra Info (TH / EN / Bilingual) */}
@@ -1056,7 +1090,7 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                           className="flex items-baseline justify-between gap-4 border-b border-dotted border-slate-200 last:border-b-0 pb-0.5 last:pb-0"
                         >
                           <dt className="font-semibold text-slate-700 shrink-0">{lbl}</dt>
-                          <dd className="text-slate-800 text-right">{val}</dd>
+                          <dd className="text-slate-800 text-right whitespace-pre-line">{val}</dd>
                         </div>
                       );
                     })}
@@ -1124,33 +1158,41 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
       {/* Section 5: Footer (Invoice / Confirmation Note OR Guest Signature Boxes) */}
       {isInvoice ? (
         <footer className="mt-2.5 pt-2 border-t border-slate-400 text-center shrink-0">
-          <p
-            className="font-medium text-slate-800 leading-relaxed"
-            style={{ fontSize: fs(10.3) }}
-          >
-            {displayConfirmationFooter}
-          </p>
-          <p
-            className="mt-1 font-mono-tabular text-slate-700"
-            style={{ fontSize: fs(9.5) }}
-          >
-            The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646
-          </p>
+          {displayConfirmationFooter && (
+            <p
+              className="font-medium text-slate-800 leading-relaxed"
+              style={{ fontSize: fs(10.3) }}
+            >
+              {displayConfirmationFooter}
+            </p>
+          )}
+          {displayFooterContactLine && (
+            <p
+              className="mt-1 font-mono-tabular text-slate-700"
+              style={{ fontSize: fs(9.5) }}
+            >
+              {displayFooterContactLine}
+            </p>
+          )}
         </footer>
       ) : isConfirmation ? (
         <footer className="mt-2.5 pt-2 border-t border-slate-400 text-center shrink-0">
-          <p
-            className="font-medium text-slate-800 leading-relaxed"
-            style={{ fontSize: fs(10.3) }}
-          >
-            {displayConfirmationFooter}
-          </p>
-          <p
-            className="mt-1 font-mono-tabular text-slate-700"
-            style={{ fontSize: fs(9.5) }}
-          >
-            The Mud Eco Hotel · Email: themud.reservation@gmail.com · Tel: +66 62 061 2646
-          </p>
+          {displayConfirmationFooter && (
+            <p
+              className="font-medium text-slate-800 leading-relaxed"
+              style={{ fontSize: fs(10.3) }}
+            >
+              {displayConfirmationFooter}
+            </p>
+          )}
+          {displayFooterContactLine && (
+            <p
+              className="mt-1 font-mono-tabular text-slate-700"
+              style={{ fontSize: fs(9.5) }}
+            >
+              {displayFooterContactLine}
+            </p>
+          )}
         </footer>
       ) : (
         <footer className="mt-2.5 pt-2 border-t border-slate-400 shrink-0">

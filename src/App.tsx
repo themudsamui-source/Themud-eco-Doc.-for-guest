@@ -724,6 +724,13 @@ export default function App() {
               onOpenSignaturePad={() => setSignatureModalOpen(true)}
               isSheetConnected={Boolean(hasToken && sheetData)}
               onRequestSaveToSheet={() => setConfirmSaveOpen(true)}
+              onOpenHotelSection={(sectionId) => {
+                setActiveTab('hotel');
+                window.setTimeout(() => {
+                  const target = document.getElementById(sectionId);
+                  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }}
             />
           )}
 
