@@ -126,7 +126,7 @@ export const DEFAULT_CONFIRMATION_RULES: HotelPolicyItem[] = [
 ];
 
 export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
-  settingsVersion: 2,
+  settingsVersion: 3,
   hotelName: 'The Mud Eco Hotel',
   hotelSubtitle: 'เดอะ มัด อีโค โฮเทล',
   address: '57 1 ตำบล อ่างทอง อำเภอเกาะสมุย สุราษฎร์ธานี 84140',
@@ -164,17 +164,21 @@ export const DEFAULT_HOTEL_SETTINGS: HotelSettings = {
     },
     {
       id: 'info-1797248196479-yxlc',
-      label: 'บริการอาหารเช้า',
-      labelEn: 'Breakfast Hours',
-      value: '08:00 – 10:30 น. ณ ห้องอาหาร',
-      valueEn: '08:00 – 10:30 hrs at Main Restaurant',
+      label: 'บริการเช็คอินก่อนเวลา',
+      labelEn: 'Early Check-in',
+      value:
+        'มีค่าใช้จ่ายเพิ่มเติมชั่วโมงละ 200 บาท จนกว่าจะถึงเวลาเช็กอินตามปกติ (ขึ้นอยู่กับความพร้อมให้บริการของห้องพัก)',
+      valueEn:
+        'An additional charge of THB 200 per hour will apply until the standard check-in time (subject to room availability).',
     },
     {
       id: 'info-1797248196479-iyfw',
-      label: 'Wi-Fi สำหรับผู้เข้าพัก',
-      labelEn: 'Guest Wi-Fi Access',
-      value: 'The Mud / Passward : welovesamui',
-      valueEn: 'The Mud / Passward : welovesamui',
+      label: 'เช็คเอ้าท์ล่าช้า',
+      labelEn: 'Late Check-out:',
+      value:
+        '- From 12:00 PM to 6:00 PM: 50% of the room rate for one night will be charged.\n- After 6:00 PM: The full room rate for one night will be charged.',
+      valueEn:
+        '- From 12:00 PM to 6:00 PM: 50% of the room rate for one night will be charged.\n- After 6:00 PM: The full room rate for one night will be charged.',
     },
   ],
   policiesTitle: 'กฎระเบียบและนโยบายการเข้าพัก',

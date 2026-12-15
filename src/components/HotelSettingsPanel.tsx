@@ -1444,7 +1444,11 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
                   setImportError('ไฟล์ตั้งค่าไม่ถูกต้อง กรุณาเลือกไฟล์ที่ส่งออกจากระบบนี้');
                   return;
                 }
-                onChange({ ...DEFAULT_HOTEL_SETTINGS, ...parsed });
+                onChange({
+                  ...DEFAULT_HOTEL_SETTINGS,
+                  ...parsed,
+                  settingsVersion: DEFAULT_HOTEL_SETTINGS.settingsVersion,
+                });
               } catch {
                 setImportError('ไม่สามารถอ่านไฟล์ JSON ได้');
               }
