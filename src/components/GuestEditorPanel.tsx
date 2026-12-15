@@ -464,6 +464,10 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
                 onChange={(e) => updateField('paymentStatus', e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               >
+                {guest.paymentStatus &&
+                  !PAYMENT_STATUS_PRESETS.includes(guest.paymentStatus) && (
+                    <option value={guest.paymentStatus}>{guest.paymentStatus}</option>
+                  )}
                 {PAYMENT_STATUS_PRESETS.map((status) => (
                   <option key={status} value={status}>
                     {status}

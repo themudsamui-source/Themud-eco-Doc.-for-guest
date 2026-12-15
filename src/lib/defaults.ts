@@ -31,6 +31,15 @@ export const PAYMENT_STATUS_PRESETS = [
   'ชำระมัดจำแล้ว / Deposit Paid',
   'ไม่คืนเงิน / Payment Non-Refundable',
   'เรียกเก็บบริษัท / Corporate Billing',
+  'Complimentary',
+  'Transfer Bank',
+  'GB Prime (Xendit)',
+  'AGO Paid',
+  'TRK-Paid',
+  'TIP Paid',
+  'HBD -Paid',
+  'EXP-Paid',
+  'Paid Online',
 ];
 
 export function formatPaymentStatus(status: string, lang: LanguageMode): string {
