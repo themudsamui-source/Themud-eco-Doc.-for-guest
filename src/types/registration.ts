@@ -1,5 +1,40 @@
 export type LanguageMode = 'bilingual' | 'th' | 'en';
-export type DocumentMode = 'registration' | 'confirmation' | 'invoice';
+export type DocumentMode = 'registration' | 'confirmation' | 'invoice' | 'dailySheet';
+export type DailySheetOrientation = 'landscape' | 'portrait';
+export type DailySheetSizeMode = 'half_a4' | 'full_a4';
+
+export interface OtaPrefixRule {
+  id: string;
+  label: string;
+  keywords: string;
+  prefix: string;
+}
+
+export interface DailyCheckInRow {
+  id: string;
+  room: string;
+  bookingId: string;
+  name: string;
+  payment: string;
+}
+
+export interface DailyCheckOutRow {
+  id: string;
+  room: string;
+  bookingId: string;
+  payment: string;
+  remarks: string;
+}
+
+export interface DailyIncomeRow {
+  id: string;
+  room: string;
+  bookingId: string;
+  list: string;
+  amount: string;
+  payment: string;
+  remarks: string;
+}
 
 export interface InvoiceLineItem {
   id: string;

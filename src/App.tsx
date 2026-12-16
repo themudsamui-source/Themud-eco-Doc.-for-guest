@@ -3,10 +3,16 @@ import { flushSync } from 'react-dom';
 import { User } from 'firebase/auth';
 import { FileDown, Printer, X } from 'lucide-react';
 import {
+  DailyCheckInRow,
+  DailyCheckOutRow,
+  DailyIncomeRow,
+  DailySheetOrientation,
+  DailySheetSizeMode,
   DocumentMode,
   GuestRegistration,
   HotelSettings,
   LanguageMode,
+  OtaPrefixRule,
   PolicyTemplate,
   SheetColumnMapping,
   SheetDataState,
@@ -16,7 +22,14 @@ import {
   createDefaultGuest,
   DEFAULT_HOTEL_SETTINGS,
   formatDisplayDate,
+  getTodayISO,
 } from './lib/defaults';
+import {
+  DEFAULT_OTA_PREFIX_RULES,
+  extractDailySheetRowsFromSheetData,
+  SAMPLE_DAILY_CHECKINS,
+  SAMPLE_DAILY_CHECKOUTS,
+} from './lib/otaCodes';
 import {
   exportMultipleRegistrationCardsToPdf,
   exportRegistrationCardToPdf,
@@ -42,17 +55,29 @@ import {
 import { GuestEditorPanel } from './components/GuestEditorPanel';
 import { HotelSettingsPanel } from './components/HotelSettingsPanel';
 import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
+import { DailySheetPanel } from './components/DailySheetPanel';
 import { PrintableRegistrationCard } from './components/PrintableRegistrationCard';
+import {
+  DailyDateFormat,
+  PrintableDailySheet,
+} from './components/PrintableDailySheet';
 import { SignaturePadModal } from './components/SignaturePadModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PrintFallbackModal } from './components/PrintFallbackModal';
 
-type WorkspaceTab = 'guest' | 'confirmation' | 'invoice' | 'hotel' | 'sheets';
+type WorkspaceTab =
+  | 'guest'
+  | 'confirmation'
+  | 'invoice'
+  | 'dailySheet'
+  | 'hotel'
+  | 'sheets';
 
 const STORAGE_SETTINGS_KEY = 'regisdesk_hotel_settings_v1';
 const STORAGE_TEMPLATES_KEY = 'regisdesk_policy_templates_v1';
 const STORAGE_SHEET_ID_KEY = 'regisdesk_last_spreadsheet_id_v1';
 const STORAGE_MAPPING_KEY = 'regisdesk_sheet_mapping_v1';
+const STORAGE_OTA_RULES_KEY = 'regisdesk_ota_prefix_rules_v1';
 
 function isOldPlaceholderPolicies(policies?: HotelSettings['policies']): boolean {
   if (!Array.isArray(policies) || policies.length === 0) return true;
@@ -195,6 +220,18 @@ function loadStoredMapping(): SheetColumnMapping {
   }
 }
 
+function loadStoredOtaRules(): OtaPrefixRule[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_OTA_RULES_KEY);
+    if (!raw) return DEFAULT_OTA_PREFIX_RULES;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    return DEFAULT_OTA_PREFIX_RULES;
+  } catch {
+    return DEFAULT_OTA_PREFIX_RULES;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('guest');
   const [documentMode, setDocumentMode] = useState<DocumentMode>('registration');
@@ -213,6 +250,28 @@ export default function App() {
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const cardRef = useRef<HTMLElement | null>(null);
   const batchCardRefs = useRef<Array<HTMLElement | null>>([]);
+
+  // Daily Check-In / Check-Out Sheet state
+  const [dailyDate, setDailyDate] = useState<string>(() => getTodayISO(0));
+  const [dailyDateFormat, setDailyDateFormat] = useState<DailyDateFormat>('dmy');
+  const [dailyOrientation, setDailyOrientation] =
+    useState<DailySheetOrientation>('portrait');
+  const [dailySizeMode, setDailySizeMode] =
+    useState<DailySheetSizeMode>('half_a4');
+  const [dailyUseHotelLogo, setDailyUseHotelLogo] = useState<boolean>(false);
+  const [dailyShowIncomeTable, setDailyShowIncomeTable] = useState<boolean>(true);
+  const [dailyIncomeRows, setDailyIncomeRows] = useState<DailyIncomeRow[]>([]);
+  const [dailyMinRows, setDailyMinRows] = useState<number>(12);
+  const [dailyUseSample, setDailyUseSample] = useState<boolean>(false);
+  const [dailyOtaRules, setDailyOtaRules] = useState<OtaPrefixRule[]>(() =>
+    loadStoredOtaRules()
+  );
+  const [dailyManualCheckIns, setDailyManualCheckIns] = useState<
+    DailyCheckInRow[] | null
+  >(null);
+  const [dailyManualCheckOuts, setDailyManualCheckOuts] = useState<
+    DailyCheckOutRow[] | null
+  >(null);
 
   // Google Auth & Sheets state (token kept in memory only inside googleAuth.ts)
   const [googleUser, setGoogleUser] = useState<User | null>(null);
@@ -259,6 +318,39 @@ export default function App() {
       // ignore
     }
   }, [mapping]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_OTA_RULES_KEY, JSON.stringify(dailyOtaRules));
+    } catch {
+      // ignore
+    }
+  }, [dailyOtaRules]);
+
+  const isSheetConnected = Boolean(hasToken && sheetData);
+  const isShowingSampleDaily = !isSheetConnected || dailyUseSample;
+
+  const computedDailyRows = useMemo(() => {
+    if (isShowingSampleDaily || !sheetData) {
+      return {
+        checkIns: SAMPLE_DAILY_CHECKINS,
+        checkOuts: SAMPLE_DAILY_CHECKOUTS,
+      };
+    }
+    return extractDailySheetRowsFromSheetData(
+      sheetData,
+      mapping,
+      dailyDate,
+      dailyOtaRules
+    );
+  }, [isShowingSampleDaily, sheetData, mapping, dailyDate, dailyOtaRules]);
+
+  const activeDailyCheckIns =
+    dailyManualCheckIns !== null ? dailyManualCheckIns : computedDailyRows.checkIns;
+  const activeDailyCheckOuts =
+    dailyManualCheckOuts !== null
+      ? dailyManualCheckOuts
+      : computedDailyRows.checkOuts;
 
   // Adjust default preview zoom based on viewport width
   useEffect(() => {
@@ -556,9 +648,10 @@ export default function App() {
   };
 
   const activeBatchList = useMemo(() => {
+    if (documentMode === 'dailySheet') return null;
     if (batchGuests && batchGuests.length > 0) return batchGuests;
     return null;
-  }, [batchGuests]);
+  }, [batchGuests, documentMode]);
 
   const handleExportPdf = useCallback(
     async (triggeredByPrintFallback = false) => {
@@ -583,19 +676,31 @@ export default function App() {
           showToast(`ดาวน์โหลด PDF รวม ${els.length} การจองเรียบร้อยแล้ว`);
         } else {
           if (!cardRef.current) return;
-          const safeName = (guest.guestName || guest.invoiceNo || guest.registrationNo || 'guest')
-            .trim()
-            .replace(/[^a-zA-Z0-9ก-๙_-]+/g, '-');
-          const prefix =
-            documentMode === 'invoice'
-              ? 'Invoice'
-              : documentMode === 'confirmation'
-              ? 'Confirmation'
-              : 'Registration';
-          await exportRegistrationCardToPdf(
-            cardRef.current,
-            `TheMudEcoHotel-${prefix}-${safeName}.pdf`
-          );
+          if (documentMode === 'dailySheet') {
+            await exportRegistrationCardToPdf(
+              cardRef.current,
+              `TheMudEcoHotel-DailyCheckInOut-${dailyDate || 'sheet'}.pdf`
+            );
+          } else {
+            const safeName = (
+              guest.guestName ||
+              guest.invoiceNo ||
+              guest.registrationNo ||
+              'guest'
+            )
+              .trim()
+              .replace(/[^a-zA-Z0-9ก-๙_-]+/g, '-');
+            const prefix =
+              documentMode === 'invoice'
+                ? 'Invoice'
+                : documentMode === 'confirmation'
+                ? 'Confirmation'
+                : 'Registration';
+            await exportRegistrationCardToPdf(
+              cardRef.current,
+              `TheMudEcoHotel-${prefix}-${safeName}.pdf`
+            );
+          }
           if (triggeredByPrintFallback) {
             showToast(
               'สร้างและดาวน์โหลดไฟล์ PDF ขนาด A4 ให้แล้ว (เปิดไฟล์ PDF เพื่อสั่งพิมพ์ได้ทันที)'
@@ -612,8 +717,10 @@ export default function App() {
     },
     [
       activeBatchList,
+      dailyDate,
       documentMode,
       guest.guestName,
+      guest.invoiceNo,
       guest.registrationNo,
       isExportingPdf,
       showToast,
@@ -684,6 +791,7 @@ export default function App() {
               { id: 'guest', label: 'ข้อมูลผู้เข้าพัก' },
               { id: 'confirmation', label: 'Reservation Confirmation' },
               { id: 'invoice', label: 'Invoice' },
+              { id: 'dailySheet', label: 'Daily Check-In / Out' },
               { id: 'hotel', label: 'ตั้งค่าโรงแรมและนโยบาย' },
               { id: 'sheets', label: 'Google Sheets' },
             ] as const
@@ -698,6 +806,13 @@ export default function App() {
                   if (tab.id === 'guest') setDocumentMode('registration');
                   if (tab.id === 'confirmation') setDocumentMode('confirmation');
                   if (tab.id === 'invoice') setDocumentMode('invoice');
+                  if (tab.id === 'dailySheet') {
+                    setDocumentMode('dailySheet');
+                    setBatchGuests(null);
+                    if (dailyOrientation === 'landscape' && previewZoom > 80) {
+                      setPreviewZoom(65);
+                    }
+                  }
                 }}
                 className={`border-b-2 py-1 text-sm transition-colors whitespace-nowrap shrink-0 ${
                   active
@@ -724,6 +839,8 @@ export default function App() {
               ? 'กำลังเตรียมไฟล์ A4...'
               : activeBatchList
               ? `พิมพ์ทั้งหมด (${activeBatchList.length} ใบ)`
+              : documentMode === 'dailySheet'
+              ? 'พิมพ์ตาราง Check-In / Out'
               : documentMode === 'invoice'
               ? 'พิมพ์ Invoice A4'
               : documentMode === 'confirmation'
@@ -755,6 +872,71 @@ export default function App() {
                   target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }, 60);
               }}
+            />
+          )}
+
+          {activeTab === 'dailySheet' && (
+            <DailySheetPanel
+              selectedDate={dailyDate}
+              onChangeDate={(nextDate) => {
+                setDailyDate(nextDate);
+                setDailyManualCheckIns(null);
+                setDailyManualCheckOuts(null);
+              }}
+              dateFormat={dailyDateFormat}
+              onChangeDateFormat={setDailyDateFormat}
+              orientation={dailyOrientation}
+              onChangeOrientation={(nextOrient) => {
+                setDailyOrientation(nextOrient);
+                if (nextOrient === 'landscape' && previewZoom > 80) {
+                  setPreviewZoom(65);
+                } else if (nextOrient === 'portrait' && previewZoom < 65) {
+                  setPreviewZoom(80);
+                }
+              }}
+              sizeMode={dailySizeMode}
+              onChangeSizeMode={setDailySizeMode}
+              useHotelLogo={dailyUseHotelLogo}
+              onChangeUseHotelLogo={setDailyUseHotelLogo}
+              showIncomeTable={dailyShowIncomeTable}
+              onChangeShowIncomeTable={setDailyShowIncomeTable}
+              incomeRows={dailyIncomeRows}
+              onChangeIncomeRows={setDailyIncomeRows}
+              minRows={dailyMinRows}
+              onChangeMinRows={setDailyMinRows}
+              isSheetConnected={isSheetConnected}
+              sheetData={sheetData}
+              isLoadingSheet={isLoadingSheet}
+              onRefreshSheet={() => {
+                setDailyManualCheckIns(null);
+                setDailyManualCheckOuts(null);
+                handleRefreshSheet();
+              }}
+              onOpenSheetsTab={() => setActiveTab('sheets')}
+              useSamplePreview={dailyUseSample}
+              onToggleSamplePreview={(val) => {
+                setDailyUseSample(val);
+                setDailyManualCheckIns(null);
+                setDailyManualCheckOuts(null);
+              }}
+              checkIns={activeDailyCheckIns}
+              checkOuts={activeDailyCheckOuts}
+              hasManualEdits={
+                dailyManualCheckIns !== null || dailyManualCheckOuts !== null
+              }
+              onChangeCheckIns={setDailyManualCheckIns}
+              onChangeCheckOuts={setDailyManualCheckOuts}
+              onResetManualEdits={() => {
+                setDailyManualCheckIns(null);
+                setDailyManualCheckOuts(null);
+              }}
+              otaRules={dailyOtaRules}
+              onChangeOtaRules={(nextRules) => {
+                setDailyOtaRules(nextRules);
+                setDailyManualCheckIns(null);
+                setDailyManualCheckOuts(null);
+              }}
+              onPrint={handlePrint}
             />
           )}
 
@@ -798,18 +980,31 @@ export default function App() {
           )}
         </aside>
 
-        {/* Right Live Vertical A4 Portrait Document Preview */}
+        {/* Right Live A4 Document Preview */}
         <section className="flex-1 overflow-auto bg-[#E8EAEE] p-4 sm:p-6 lg:p-8 print-only-container">
           {/* Preview Toolbar: Pre-Print Language Switcher & Zoom */}
-          <div className="mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 no-print">
+          <div
+            className={`mx-auto mb-4 flex ${
+              documentMode === 'dailySheet' && dailyOrientation === 'landscape'
+                ? 'max-w-[297mm]'
+                : 'max-w-[210mm]'
+            } flex-wrap items-center justify-between gap-3 no-print`}
+          >
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
               <span className="font-medium text-slate-800">
                 {activeBatchList
                   ? `ชุดพิมพ์หลายรายการ (${activeBatchList.length} ใบ)`
+                  : documentMode === 'dailySheet' &&
+                    dailyOrientation === 'landscape'
+                  ? 'เอกสารแนวนอน A4'
                   : 'เอกสารแนวตั้ง A4'}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">210 × 297 mm</span>
+              <span className="font-mono-tabular">
+                {documentMode === 'dailySheet' && dailyOrientation === 'landscape'
+                  ? '297 × 210 mm'
+                  : '210 × 297 mm'}
+              </span>
               {activeBatchList && (
                 <button
                   type="button"
@@ -823,7 +1018,7 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Document Type Switcher (Registration / Confirmation / Invoice) */}
+              {/* Document Type Switcher */}
               <div
                 className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
                 role="group"
@@ -834,6 +1029,7 @@ export default function App() {
                     { id: 'registration', label: 'Registration' },
                     { id: 'confirmation', label: 'Confirmation' },
                     { id: 'invoice', label: 'Invoice' },
+                    { id: 'dailySheet', label: 'Check-In / Out' },
                   ] as const
                 ).map((modeItem) => (
                   <button
@@ -841,10 +1037,17 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setDocumentMode(modeItem.id);
+                      if (modeItem.id === 'dailySheet') {
+                        setBatchGuests(null);
+                        if (dailyOrientation === 'landscape' && previewZoom > 80) {
+                          setPreviewZoom(65);
+                        }
+                      }
                       if (
                         activeTab === 'guest' ||
                         activeTab === 'confirmation' ||
-                        activeTab === 'invoice'
+                        activeTab === 'invoice' ||
+                        activeTab === 'dailySheet'
                       ) {
                         setActiveTab(
                           modeItem.id === 'registration' ? 'guest' : modeItem.id
@@ -862,33 +1065,35 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Language Selector Before Printing */}
-              <div
-                className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
-                role="group"
-                aria-label="เลือกภาษาเอกสารก่อนพิมพ์"
-              >
-                {(
-                  [
-                    { id: 'bilingual', label: 'ไทย / EN' },
-                    { id: 'th', label: 'ภาษาไทย' },
-                    { id: 'en', label: 'English' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleLanguageChange(item.id)}
-                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                      hotelSettings.languageMode === item.id
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              {/* Language Selector Before Printing (hidden for fixed Daily Check-In/Out sheet) */}
+              {documentMode !== 'dailySheet' && (
+                <div
+                  className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
+                  role="group"
+                  aria-label="เลือกภาษาเอกสารก่อนพิมพ์"
+                >
+                  {(
+                    [
+                      { id: 'bilingual', label: 'ไทย / EN' },
+                      { id: 'th', label: 'ภาษาไทย' },
+                      { id: 'en', label: 'English' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleLanguageChange(item.id)}
+                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                        hotelSettings.languageMode === item.id
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Direct PDF Download Button */}
               <button
@@ -903,7 +1108,7 @@ export default function App() {
 
               {/* Zoom Selector */}
               <div className="flex items-center gap-0.5 rounded-md border border-slate-300 bg-white p-0.5">
-                {[65, 80, 95, 100].map((z) => (
+                {[50, 65, 80, 95, 100].map((z) => (
                   <button
                     key={z}
                     type="button"
@@ -921,7 +1126,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Scaled A4 Sheet Container (Single or Batch) */}
+          {/* Scaled A4 Sheet Container (Single, Daily Sheet, or Batch) */}
           {activeBatchList ? (
             <div className="flex flex-col items-center gap-6 print-sheet-stack">
               {activeBatchList.map((batchGuest, idx) => (
@@ -955,16 +1160,38 @@ export default function App() {
                   transform: `scale(${previewZoom / 100})`,
                   marginBottom:
                     previewZoom < 100
-                      ? `calc((${previewZoom / 100} - 1) * 297mm)`
+                      ? `calc((${previewZoom / 100} - 1) * ${
+                          documentMode === 'dailySheet' &&
+                          dailyOrientation === 'landscape'
+                            ? '210mm'
+                            : '297mm'
+                        })`
                       : '0px',
                 }}
               >
-                <PrintableRegistrationCard
-                  guest={guest}
-                  settings={hotelSettings}
-                  documentMode={documentMode}
-                  cardRef={cardRef}
-                />
+                {documentMode === 'dailySheet' ? (
+                  <PrintableDailySheet
+                    settings={hotelSettings}
+                    selectedDate={dailyDate}
+                    dateFormat={dailyDateFormat}
+                    orientation={dailyOrientation}
+                    sizeMode={dailySizeMode}
+                    useHotelLogo={dailyUseHotelLogo}
+                    minRows={dailyMinRows}
+                    checkIns={activeDailyCheckIns}
+                    checkOuts={activeDailyCheckOuts}
+                    showIncomeTable={dailyShowIncomeTable}
+                    incomeRows={dailyIncomeRows}
+                    cardRef={cardRef}
+                  />
+                ) : (
+                  <PrintableRegistrationCard
+                    guest={guest}
+                    settings={hotelSettings}
+                    documentMode={documentMode}
+                    cardRef={cardRef}
+                  />
+                )}
               </div>
             </div>
           )}

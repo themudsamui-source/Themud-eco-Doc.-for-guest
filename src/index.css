@@ -85,7 +85,7 @@
   text-overflow: ellipsis;
 }
 
-/* Portrait A4 Sheet & Print Rules */
+/* Portrait & Landscape A4 Sheet & Print Rules */
 .a4-sheet {
   width: 210mm;
   height: 297mm;
@@ -97,8 +97,21 @@
   box-sizing: border-box;
 }
 
+.a4-sheet.a4-sheet-landscape {
+  width: 297mm;
+  height: 210mm;
+  min-height: 210mm;
+  max-height: 210mm;
+  page: landscape-a4;
+}
+
 @page {
   size: A4 portrait;
+  margin: 0;
+}
+
+@page landscape-a4 {
+  size: A4 landscape;
   margin: 0;
 }
 
@@ -107,7 +120,7 @@
   body,
   #root,
   main {
-    width: 210mm !important;
+    width: auto !important;
     height: auto !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -126,7 +139,7 @@
   .print-only-container {
     position: static !important;
     display: block !important;
-    width: 210mm !important;
+    width: auto !important;
     height: auto !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -144,7 +157,7 @@
 
   .a4-sheet-wrapper {
     transform: none !important;
-    width: 210mm !important;
+    width: auto !important;
     height: auto !important;
     margin: 0 !important;
     margin-bottom: 0 !important;
@@ -168,6 +181,13 @@
     break-inside: avoid;
     page-break-after: always;
     break-after: page;
+  }
+
+  .a4-sheet.a4-sheet-landscape {
+    width: 297mm !important;
+    height: 209.5mm !important;
+    min-height: 209.5mm !important;
+    max-height: 209.5mm !important;
   }
 
   .a4-sheet-wrapper:last-child .a4-sheet {
