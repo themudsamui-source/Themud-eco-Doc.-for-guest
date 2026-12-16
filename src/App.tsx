@@ -325,6 +325,7 @@ export default function App() {
     checkOutDate: string;
   } | null>(null);
   const [isUpdatingCancelStatus, setIsUpdatingCancelStatus] = useState(false);
+  const [sheetGuestModalOpen, setSheetGuestModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -564,6 +565,7 @@ export default function App() {
     setSheetData(null);
     setSelectedBatchIndices([]);
     setBatchGuests(null);
+    setSheetGuestModalOpen(false);
     localStorage.removeItem(STORAGE_SHEET_ID_KEY);
     setGuest((prev) => ({ ...prev, rowNumber: undefined }));
   };
@@ -1027,6 +1029,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
+                  if (tab.id !== 'sheets') setSheetGuestModalOpen(false);
                   if (tab.id === 'guest') setDocumentMode('registration');
                   if (tab.id === 'confirmation') setDocumentMode('confirmation');
                   if (tab.id === 'invoice') setDocumentMode('invoice');
@@ -1099,6 +1102,7 @@ export default function App() {
             <GuestEditorPanel
               guest={guest}
               documentMode={documentMode}
+              languageMode={hotelSettings.languageMode}
               onChange={setGuest}
               onResetGuest={() => setGuest(createDefaultGuest())}
               onOpenSignaturePad={() => setSignatureModalOpen(true)}
@@ -1246,6 +1250,10 @@ export default function App() {
               onRefreshSheet={handleRefreshSheet}
               onDisconnectSheet={handleDisconnectSheet}
               onSelectGuestRow={handleSelectGuestRow}
+              onEditGuestRow={(rowIdx) => {
+                handleSelectGuestRow(rowIdx);
+                setSheetGuestModalOpen(true);
+              }}
               onRequestSaveCurrentGuest={() => setConfirmSaveOpen(true)}
               selectedRowNumber={guest.rowNumber}
               selectedBatchIndices={selectedBatchIndices}
@@ -1536,6 +1544,102 @@ export default function App() {
         onSave={(dataUrl) => setGuest((prev) => ({ ...prev, signatureDataUrl: dataUrl }))}
         onClose={() => setSignatureModalOpen(false)}
       />
+
+      {/* Separate Guest Editor Modal when editing directly from Google Sheets tab */}
+      {sheetGuestModalOpen && activeTab === 'sheets' && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-3 sm:p-6 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="แก้ไขข้อมูลผู้เข้าพักจาก Google Sheets"
+          onClick={() => setSheetGuestModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    แก้ไขข้อมูลผู้เข้าพัก (Google Sheets)
+                  </h3>
+                  {guest.rowNumber && (
+                    <span className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-mono-tabular font-medium text-slate-700">
+                      แถวที่ {guest.rowNumber}
+                    </span>
+                  )}
+                  {isCurrentGuestCancelled && (
+                    <span className="rounded border border-rose-300 bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-600">
+                      Cancel (ยกเลิก)
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500 truncate">
+                  {guest.guestName || 'ผู้เข้าพัก'}{' '}
+                  {guest.bookingRef ? `· #${guest.bookingRef}` : ''}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {!isRegistrationBlockedByCancel && (
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    disabled={isExportingPdf}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    พิมพ์เอกสาร
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSheetGuestModalOpen(false)}
+                  className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  ปิดหน้าต่าง
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <GuestEditorPanel
+                guest={guest}
+                documentMode={documentMode}
+                languageMode={hotelSettings.languageMode}
+                onChange={setGuest}
+                onResetGuest={() => {
+                  setGuest(createDefaultGuest());
+                  setSheetGuestModalOpen(false);
+                }}
+                onOpenSignaturePad={() => setSignatureModalOpen(true)}
+                isSheetConnected={Boolean(hasToken && sheetData)}
+                onRequestSaveToSheet={() => setConfirmSaveOpen(true)}
+                onRequestCancelCurrentGuest={
+                  guest.rowNumber
+                    ? () => requestSheetCancelAction((guest.rowNumber ?? 2) - 2, true)
+                    : undefined
+                }
+                onRequestRestoreCurrentGuest={
+                  guest.rowNumber
+                    ? () => requestSheetCancelAction((guest.rowNumber ?? 2) - 2, false)
+                    : undefined
+                }
+                onOpenHotelSection={(sectionId) => {
+                  setSheetGuestModalOpen(false);
+                  setActiveTab('hotel');
+                  window.setTimeout(() => {
+                    const target = document.getElementById(sectionId);
+                    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 60);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Explicit Confirmation Modal Before Writing to Google Sheets */}
       <ConfirmDialog

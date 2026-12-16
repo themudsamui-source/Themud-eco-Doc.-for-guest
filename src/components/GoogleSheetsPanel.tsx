@@ -9,6 +9,7 @@ import {
   FilePlus2,
   Link2,
   LogOut,
+  Pencil,
   Printer,
   RefreshCw,
   Search,
@@ -42,6 +43,7 @@ interface GoogleSheetsPanelProps {
   onRefreshSheet: () => void;
   onDisconnectSheet: () => void;
   onSelectGuestRow: (rowIndexZeroBased: number) => void;
+  onEditGuestRow?: (rowIndexZeroBased: number) => void;
   onRequestSaveCurrentGuest: () => void;
   selectedRowNumber?: number;
   selectedBatchIndices: number[];
@@ -89,6 +91,7 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
   onRefreshSheet,
   onDisconnectSheet,
   onSelectGuestRow,
+  onEditGuestRow,
   onRequestSaveCurrentGuest,
   selectedRowNumber,
   selectedBatchIndices,
@@ -557,6 +560,9 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
               </div>
             ) : (
               <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <div className="border-b border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px] text-slate-500">
+                  คลิกที่ชื่อลูกค้าหรือปุ่ม <strong>แก้ไขข้อมูล</strong> เพื่อเปิดหน้าแก้ไขรายละเอียดได้ทันที
+                </div>
                 <div className="divide-y divide-slate-200 max-h-[340px] overflow-y-auto">
                   {filteredRows.map(({ row, idx, sheetRowNumber }) => {
                     const name =
@@ -574,6 +580,13 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                     );
                     const isSelected = selectedRowNumber === sheetRowNumber;
                     const isChecked = !isCancelled && selectedBatchIndices.includes(idx);
+                    const openBookingEditor = () => {
+                      if (onEditGuestRow) {
+                        onEditGuestRow(idx);
+                      } else {
+                        onSelectGuestRow(idx);
+                      }
+                    };
 
                     return (
                       <div
@@ -602,16 +615,14 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                           className="h-4 w-4 shrink-0 rounded border-slate-300 accent-slate-900 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                         />
 
-                        <div
-                          onClick={() => {
-                            if (!isCancelled) toggleRowCheckbox(idx);
-                          }}
-                          className={`min-w-0 flex-1 ${
-                            isCancelled ? 'cursor-default' : 'cursor-pointer'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={openBookingEditor}
+                          title="คลิกเพื่อเปิดหน้าแก้ไขข้อมูลผู้เข้าพัก"
+                          className="min-w-0 flex-1 text-left cursor-pointer group"
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-900 truncate">
+                            <span className="font-semibold text-slate-900 truncate group-hover:underline">
                               {name}
                             </span>
                             {isCancelled && (
@@ -639,7 +650,7 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                             {ota && <span>· {ota}</span>}
                             {rate && <span>· {rate}</span>}
                           </div>
-                        </div>
+                        </button>
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {isCancelled ? (
@@ -670,18 +681,19 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => onSelectGuestRow(idx)}
-                            className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                            onClick={openBookingEditor}
+                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
                               isSelected
                                 ? 'bg-slate-900 text-white'
                                 : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                             }`}
                           >
-                            {isSelected
-                              ? 'กำลังแสดง'
-                              : isCancelled
-                              ? 'ดูข้อมูล'
-                              : 'โหลดลงฟอร์ม'}
+                            <Pencil className="h-3 w-3" />
+                            {isCancelled
+                              ? 'ดู / แก้ไข'
+                              : isSelected
+                              ? 'กำลังแก้ไข'
+                              : 'แก้ไขข้อมูล'}
                           </button>
                         </div>
                       </div>

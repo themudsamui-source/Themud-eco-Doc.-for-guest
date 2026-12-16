@@ -11,6 +11,7 @@ import {
   DocumentMode,
   GuestRegistration,
   InvoiceLineItem,
+  LanguageMode,
 } from '../types/registration';
 import {
   calculateNights,
@@ -23,6 +24,7 @@ import { isBookingCancelledStatus } from '../lib/googleSheets';
 interface GuestEditorPanelProps {
   guest: GuestRegistration;
   documentMode?: DocumentMode;
+  languageMode?: LanguageMode;
   onChange: (updated: GuestRegistration) => void;
   onResetGuest: () => void;
   onOpenSignaturePad: () => void;
@@ -36,6 +38,7 @@ interface GuestEditorPanelProps {
 export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   guest,
   documentMode = 'registration',
+  languageMode = 'bilingual',
   onChange,
   onResetGuest,
   onOpenSignaturePad,
@@ -49,6 +52,13 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   const isInvoice = documentMode === 'invoice';
   const isCancelled = isBookingCancelledStatus(guest.bookingStatus);
   const nights = calculateNights(guest.checkInDate, guest.checkOutDate);
+
+  const defaultInvoiceNonRefundableText =
+    languageMode === 'th'
+      ? 'การจองและชำระเงินนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
+      : languageMode === 'en'
+      ? 'Payment Non-Refundable (No refunds after check-in complete)'
+      : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)';
 
   const updateField = <K extends keyof GuestRegistration>(
     field: K,
@@ -517,7 +527,7 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
             </div>
           )}
 
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-2 space-y-2">
             <label className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 cursor-pointer">
               <input
                 type="checkbox"
@@ -529,6 +539,36 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
                 แสดงข้อความแจ้งแขก: <strong>Payment Non-Refundable</strong> (การจองไม่สามารถขอคืนเงินได้)
               </span>
             </label>
+
+            {isInvoice && guest.isNonRefundable && (
+              <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    แก้ไขข้อความ Payment Non-Refundable ในใบ Invoice
+                  </label>
+                  {guest.invoiceNonRefundableText !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() => updateField('invoiceNonRefundableText', undefined)}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline whitespace-nowrap"
+                    >
+                      คืนค่าเริ่มต้น
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  value={
+                    guest.invoiceNonRefundableText ?? defaultInvoiceNonRefundableText
+                  }
+                  onChange={(e) =>
+                    updateField('invoiceNonRefundableText', e.target.value)
+                  }
+                  placeholder="พิมพ์ข้อความหรือเงื่อนไขเพิ่มเติมท้าย Invoice..."
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
         </div>
 

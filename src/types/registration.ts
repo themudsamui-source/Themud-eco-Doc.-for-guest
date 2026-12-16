@@ -75,6 +75,7 @@ export interface GuestRegistration {
   invoiceItems?: InvoiceLineItem[];
   invoiceDiscount?: string;
   invoiceDepositPaid?: string;
+  invoiceNonRefundableText?: string;
 }
 
 export interface CustomInfoItem {

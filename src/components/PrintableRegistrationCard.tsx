@@ -966,15 +966,28 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   t('คำแนะนำการชำระเงินและหมายเหตุ', 'Payment Instructions & Terms')}
               </div>
               <p className="whitespace-pre-line">{displayInvoicePaymentNote}</p>
-              {guest.isNonRefundable && (
-                <p className="mt-1 font-semibold text-slate-950">
-                  {lang === 'th'
-                    ? '• การจองและชำระเงินนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
-                    : lang === 'en'
-                    ? '• Payment Non-Refundable (No refunds after check-in complete)'
-                    : '• การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)'}
-                </p>
-              )}
+              {guest.isNonRefundable &&
+                (() => {
+                  const defaultLine =
+                    lang === 'th'
+                      ? 'การจองและชำระเงินนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
+                      : lang === 'en'
+                      ? 'Payment Non-Refundable (No refunds after check-in complete)'
+                      : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)';
+                  const rawText =
+                    guest.invoiceNonRefundableText !== undefined
+                      ? guest.invoiceNonRefundableText.trim()
+                      : defaultLine;
+                  if (!rawText) return null;
+                  const formatted = rawText.startsWith('•')
+                    ? rawText
+                    : `• ${rawText}`;
+                  return (
+                    <p className="mt-1 font-semibold text-slate-950 whitespace-pre-line">
+                      {formatted}
+                    </p>
+                  );
+                })()}
             </div>
           </section>
         ) : isConfirmation ? (
