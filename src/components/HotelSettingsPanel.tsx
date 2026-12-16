@@ -10,6 +10,7 @@ import {
   LayoutTemplate,
   Plus,
   RotateCcw,
+  Save,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -36,6 +37,8 @@ interface HotelSettingsPanelProps {
   onDeleteTemplate: (templateId: string) => void;
   onResetAllSettings?: () => void;
   onNotify?: (message: string) => void;
+  onSaveLocal?: () => void;
+  justSaved?: boolean;
 }
 
 const FONT_SCALE_OPTIONS = [
@@ -57,6 +60,8 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
   onDeleteTemplate,
   onResetAllSettings,
   onNotify,
+  onSaveLocal,
+  justSaved = false,
 }) => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const importConfigInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,13 +300,38 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
 
   return (
     <div className="space-y-6 pb-8">
-      <div className="border-b border-slate-200 pb-4">
-        <h2 className="text-base font-semibold text-slate-900">
-          โลโก้ ฟอนต์ เทมเพลตนโยบาย และหัวกระดาษ
-        </h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          รองรับข้อมูลทั้งภาษาไทยและภาษาอังกฤษ สามารถสลับภาษาได้ทันทีก่อนพิมพ์
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            โลโก้ ฟอนต์ เทมเพลตนโยบาย และหัวกระดาษ
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            รองรับข้อมูลทั้งภาษาไทยและภาษาอังกฤษ สามารถสลับภาษาได้ทันทีก่อนพิมพ์
+          </p>
+        </div>
+        {onSaveLocal && (
+          <button
+            type="button"
+            onClick={onSaveLocal}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              justSaved
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+            }`}
+          >
+            {justSaved ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                บันทึกแล้ว
+              </>
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" />
+                บันทึก
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {/* Section 1: Hotel Logo & Placement */}
@@ -1504,6 +1534,29 @@ export const HotelSettingsPanel: React.FC<HotelSettingsPanelProps> = ({
             นำเข้าไฟล์ (.json)
           </button>
 
+          {onSaveLocal && (
+            <button
+              type="button"
+              onClick={onSaveLocal}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                justSaved
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  บันทึกแล้ว
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  บันทึกการตั้งค่า
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

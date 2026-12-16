@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
@@ -8,6 +9,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Save,
   Trash2,
 } from 'lucide-react';
 import {
@@ -58,6 +60,8 @@ interface DailySheetPanelProps {
   otaRules: OtaPrefixRule[];
   onChangeOtaRules: (rules: OtaPrefixRule[]) => void;
   onPrint: () => void;
+  onSaveLocal?: () => void;
+  justSaved?: boolean;
 }
 
 export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
@@ -95,6 +99,8 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
   otaRules,
   onChangeOtaRules,
   onPrint,
+  onSaveLocal,
+  justSaved = false,
 }) => {
   const [showOtaRules, setShowOtaRules] = useState(false);
 
@@ -203,14 +209,39 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
             ดึงเฉพาะการจองสถานะปกติ (ไม่รวมรายการที่ยกเลิก / Cancel) จาก Google Sheets ตามวันที่เลือก พร้อมแปลงรหัส OTA อัตโนมัติ
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onPrint}
-          className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
-        >
-          <Printer className="h-3.5 w-3.5" />
-          พิมพ์ตาราง A4
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onSaveLocal && (
+            <button
+              type="button"
+              onClick={onSaveLocal}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                justSaved
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  บันทึกแล้ว
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  บันทึก
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onPrint}
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            พิมพ์ตาราง A4
+          </button>
+        </div>
       </div>
 
       {/* Section 1: Date & Data Source */}

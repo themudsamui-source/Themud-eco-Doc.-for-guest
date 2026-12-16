@@ -773,18 +773,34 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                   <div className="mt-0.5 font-medium text-slate-900">
                     {formatPaymentStatus(guest.paymentStatus, lang)}
                   </div>
-                  {guest.isNonRefundable && (
-                    <div
-                      className="mt-0.5 font-semibold text-slate-900"
-                      style={{ fontSize: fs(9.5) }}
-                    >
-                      {lang === 'th'
-                        ? 'หมายเหตุ: การจองนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
-                        : lang === 'en'
-                        ? 'Payment Non-Refundable (No refunds after check-in complete)'
-                        : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)'}
-                    </div>
-                  )}
+                  {guest.isNonRefundable &&
+                    (() => {
+                      const defaultLine =
+                        lang === 'th'
+                          ? 'หมายเหตุ: การจองนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
+                          : lang === 'en'
+                          ? 'Payment Non-Refundable (No refunds after check-in complete)'
+                          : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)';
+                      const savedDefault =
+                        settings.defaultNonRefundableText !== undefined
+                          ? settings.defaultNonRefundableText.trim()
+                          : undefined;
+                      const text =
+                        guest.invoiceNonRefundableText !== undefined
+                          ? guest.invoiceNonRefundableText.trim()
+                          : savedDefault !== undefined
+                          ? savedDefault
+                          : defaultLine;
+                      if (!text) return null;
+                      return (
+                        <div
+                          className="mt-0.5 font-semibold text-slate-900 whitespace-pre-line"
+                          style={{ fontSize: fs(9.5) }}
+                        >
+                          {text}
+                        </div>
+                      );
+                    })()}
                 </div>
               </>
             )}
@@ -974,9 +990,15 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
                       : lang === 'en'
                       ? 'Payment Non-Refundable (No refunds after check-in complete)'
                       : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)';
+                  const savedDefault =
+                    settings.defaultNonRefundableText !== undefined
+                      ? settings.defaultNonRefundableText.trim()
+                      : undefined;
                   const rawText =
                     guest.invoiceNonRefundableText !== undefined
                       ? guest.invoiceNonRefundableText.trim()
+                      : savedDefault !== undefined
+                      ? savedDefault
                       : defaultLine;
                   if (!rawText) return null;
                   const formatted = rawText.startsWith('•')
@@ -1215,16 +1237,32 @@ export const PrintableRegistrationCard: React.FC<PrintableRegistrationCardProps>
               style={{ fontSize: fs(9.6) }}
             >
               {displayAcknowledgement}
-              {guest.isNonRefundable && (
-                <span className="font-semibold text-slate-950">
-                  {displayAcknowledgement ? ' · ' : ''}
-                  {lang === 'th'
-                    ? 'การจองนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
-                    : lang === 'en'
-                    ? 'Payment Non-Refundable (No refunds).'
-                    : 'การจองนี้ไม่สามารถขอคืนเงินได้ / Payment Non-Refundable.'}
-                </span>
-              )}
+              {guest.isNonRefundable &&
+                (() => {
+                  const defaultFooterLine =
+                    lang === 'th'
+                      ? 'การจองนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
+                      : lang === 'en'
+                      ? 'Payment Non-Refundable (No refunds).'
+                      : 'การจองนี้ไม่สามารถขอคืนเงินได้ / Payment Non-Refundable.';
+                  const savedDefault =
+                    settings.defaultNonRefundableText !== undefined
+                      ? settings.defaultNonRefundableText.trim()
+                      : undefined;
+                  const text =
+                    guest.invoiceNonRefundableText !== undefined
+                      ? guest.invoiceNonRefundableText.trim()
+                      : savedDefault !== undefined
+                      ? savedDefault
+                      : defaultFooterLine;
+                  if (!text) return null;
+                  return (
+                    <span className="font-semibold text-slate-950 whitespace-pre-line">
+                      {displayAcknowledgement ? ' · ' : ''}
+                      {text}
+                    </span>
+                  );
+                })()}
             </p>
           )}
 

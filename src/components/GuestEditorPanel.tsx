@@ -1,9 +1,11 @@
 import React from 'react';
 import {
   Ban,
+  Check,
   PenTool,
   Plus,
   RotateCcw,
+  Save,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -25,8 +27,12 @@ interface GuestEditorPanelProps {
   guest: GuestRegistration;
   documentMode?: DocumentMode;
   languageMode?: LanguageMode;
+  savedDefaultNonRefundableText?: string;
+  onResetNonRefundableDefault?: () => void;
   onChange: (updated: GuestRegistration) => void;
   onResetGuest: () => void;
+  onSaveLocal?: () => void;
+  justSaved?: boolean;
   onOpenSignaturePad: () => void;
   isSheetConnected: boolean;
   onRequestSaveToSheet: () => void;
@@ -39,8 +45,12 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   guest,
   documentMode = 'registration',
   languageMode = 'bilingual',
+  savedDefaultNonRefundableText,
+  onResetNonRefundableDefault,
   onChange,
   onResetGuest,
+  onSaveLocal,
+  justSaved = false,
   onOpenSignaturePad,
   isSheetConnected,
   onRequestSaveToSheet,
@@ -53,12 +63,17 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   const isCancelled = isBookingCancelledStatus(guest.bookingStatus);
   const nights = calculateNights(guest.checkInDate, guest.checkOutDate);
 
-  const defaultInvoiceNonRefundableText =
+  const defaultNonRefundableText =
     languageMode === 'th'
       ? 'การจองและชำระเงินนี้ไม่สามารถขอคืนเงินได้ (Payment Non-Refundable)'
       : languageMode === 'en'
       ? 'Payment Non-Refundable (No refunds after check-in complete)'
       : 'การจองไม่คืนเงิน / Payment Non-Refundable (No refunds after check-in complete)';
+
+  const effectiveDefaultNonRefundableText =
+    savedDefaultNonRefundableText !== undefined
+      ? savedDefaultNonRefundableText
+      : defaultNonRefundableText;
 
   const updateField = <K extends keyof GuestRegistration>(
     field: K,
@@ -115,7 +130,30 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
               : 'กรอกรายละเอียดแขกเพื่ออัปเดตเอกสารใบลงทะเบียนแบบเรียลไทม์'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onSaveLocal && (
+            <button
+              type="button"
+              onClick={onSaveLocal}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                justSaved
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  บันทึกแล้ว
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  บันทึก
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onResetGuest}
@@ -540,16 +578,20 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
               </span>
             </label>
 
-            {isInvoice && guest.isNonRefundable && (
+            {guest.isNonRefundable && (
               <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-slate-700">
-                    แก้ไขข้อความ Payment Non-Refundable ในใบ Invoice
+                    แก้ไขข้อความ Payment Non-Refundable (แสดงใน Registration / Confirmation / Invoice)
                   </label>
-                  {guest.invoiceNonRefundableText !== undefined && (
+                  {(guest.invoiceNonRefundableText !== undefined ||
+                    savedDefaultNonRefundableText !== undefined) && (
                     <button
                       type="button"
-                      onClick={() => updateField('invoiceNonRefundableText', undefined)}
+                      onClick={() => {
+                        updateField('invoiceNonRefundableText', undefined);
+                        onResetNonRefundableDefault?.();
+                      }}
                       className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline whitespace-nowrap"
                     >
                       คืนค่าเริ่มต้น
@@ -559,12 +601,12 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
                 <textarea
                   rows={2}
                   value={
-                    guest.invoiceNonRefundableText ?? defaultInvoiceNonRefundableText
+                    guest.invoiceNonRefundableText ?? effectiveDefaultNonRefundableText
                   }
                   onChange={(e) =>
                     updateField('invoiceNonRefundableText', e.target.value)
                   }
-                  placeholder="พิมพ์ข้อความหรือเงื่อนไขเพิ่มเติมท้าย Invoice..."
+                  placeholder="พิมพ์ข้อความหรือเงื่อนไขเพิ่มเติม..."
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
                 />
               </div>

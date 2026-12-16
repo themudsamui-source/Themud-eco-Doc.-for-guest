@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import {
   Ban,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -12,6 +13,7 @@ import {
   Pencil,
   Printer,
   RefreshCw,
+  Save,
   Search,
   SlidersHorizontal,
   UploadCloud,
@@ -51,6 +53,8 @@ interface GoogleSheetsPanelProps {
   onBatchPrint: (indices: number[]) => void;
   onRequestCancelRow?: (rowIndexZeroBased: number) => void;
   onRequestRestoreRow?: (rowIndexZeroBased: number) => void;
+  onSaveLocal?: () => void;
+  justSaved?: boolean;
 }
 
 const MAPPING_LABELS: Array<{ key: MappedFieldKey; label: string }> = [
@@ -99,6 +103,8 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
   onBatchPrint,
   onRequestCancelRow,
   onRequestRestoreRow,
+  onSaveLocal,
+  justSaved = false,
 }) => {
   const [urlInput, setUrlInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -173,13 +179,38 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
   if (!hasToken) {
     return (
       <div className="space-y-6 pb-8">
-        <div className="border-b border-slate-200 pb-4">
-          <h2 className="text-base font-semibold text-slate-900">
-            เชื่อมต่อ Google Sheets
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            ลงชื่อเข้าใช้ด้วยบัญชี Google เพื่อดึงรายชื่อผู้เข้าพักจากสเปรดชีตมาพิมพ์ใบลงทะเบียน หรือบันทึกข้อมูลลูกค้าใหม่ลง Google Sheets โดยตรง
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              เชื่อมต่อ Google Sheets
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              ลงชื่อเข้าใช้ด้วยบัญชี Google เพื่อดึงรายชื่อผู้เข้าพักจากสเปรดชีตมาพิมพ์ใบลงทะเบียน หรือบันทึกข้อมูลลูกค้าใหม่ลง Google Sheets โดยตรง
+            </p>
+          </div>
+          {onSaveLocal && (
+            <button
+              type="button"
+              onClick={onSaveLocal}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                justSaved
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  บันทึกแล้ว
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  บันทึก
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-center space-y-4">
@@ -259,14 +290,39 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
           </div>
           <p className="text-xs text-slate-500 truncate">{user?.email || ''}</p>
         </div>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          ออกจากระบบ
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onSaveLocal && (
+            <button
+              type="button"
+              onClick={onSaveLocal}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                justSaved
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  บันทึกแล้ว
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" />
+                  บันทึก
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            ออกจากระบบ
+          </button>
+        </div>
       </div>
 
       {sheetError && (

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { User } from 'firebase/auth';
-import { Ban, FileDown, Printer, X } from 'lucide-react';
+import { Ban, Check, FileDown, Printer, Save, X } from 'lucide-react';
 import {
   DailyCheckInRow,
   DailyCheckOutRow,
@@ -87,6 +87,10 @@ const STORAGE_SHEET_ID_KEY = 'regisdesk_last_spreadsheet_id_v1';
 const STORAGE_MAPPING_KEY = 'regisdesk_sheet_mapping_v1';
 const STORAGE_OTA_RULES_KEY = 'regisdesk_ota_prefix_rules_v1';
 const STORAGE_DAILY_NAME_FONT_SIZE_KEY = 'regisdesk_daily_name_font_size_v1';
+const STORAGE_GUEST_DRAFT_KEY = 'regisdesk_guest_draft_v1';
+const STORAGE_DAILY_CONFIG_KEY = 'regisdesk_daily_config_v1';
+const STORAGE_DAILY_MANUAL_ROWS_KEY = 'regisdesk_daily_manual_rows_v1';
+const STORAGE_CANCEL_PREVIEW_KEY = 'regisdesk_cancel_preview_v1';
 
 function isOldPlaceholderPolicies(policies?: HotelSettings['policies']): boolean {
   if (!Array.isArray(policies) || policies.length === 0) return true;
@@ -255,10 +259,156 @@ function loadStoredDailyNameFontSize(): number {
   }
 }
 
+function loadStoredGuestDraft(): GuestRegistration {
+  const base = createDefaultGuest();
+  try {
+    const raw = localStorage.getItem(STORAGE_GUEST_DRAFT_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<GuestRegistration>;
+    if (!parsed || typeof parsed !== 'object') return base;
+    return {
+      ...base,
+      ...parsed,
+      adults: typeof parsed.adults === 'number' ? parsed.adults : base.adults,
+      children: typeof parsed.children === 'number' ? parsed.children : base.children,
+      isNonRefundable:
+        typeof parsed.isNonRefundable === 'boolean'
+          ? parsed.isNonRefundable
+          : base.isNonRefundable,
+      invoiceItems: Array.isArray(parsed.invoiceItems)
+        ? parsed.invoiceItems
+        : base.invoiceItems,
+    };
+  } catch {
+    return base;
+  }
+}
+
+interface StoredDailyConfig {
+  dailyDate: string;
+  dailyDateFormat: DailyDateFormat;
+  dailyOrientation: DailySheetOrientation;
+  dailySizeMode: DailySheetSizeMode;
+  dailyUseHotelLogo: boolean;
+  dailyShowIncomeTable: boolean;
+  dailyIncomeRows: DailyIncomeRow[];
+  dailyMinRows: number;
+  dailyUseSample: boolean;
+}
+
+function loadStoredDailyConfig(): StoredDailyConfig {
+  const fallback: StoredDailyConfig = {
+    dailyDate: getTodayISO(0),
+    dailyDateFormat: 'dmy',
+    dailyOrientation: 'portrait',
+    dailySizeMode: 'half_a4',
+    dailyUseHotelLogo: false,
+    dailyShowIncomeTable: true,
+    dailyIncomeRows: [],
+    dailyMinRows: 12,
+    dailyUseSample: false,
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_DAILY_CONFIG_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StoredDailyConfig>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    return {
+      dailyDate:
+        typeof parsed.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyDate)
+          ? parsed.dailyDate
+          : fallback.dailyDate,
+      dailyDateFormat:
+        parsed.dailyDateFormat === 'dmy' ||
+        parsed.dailyDateFormat === 'en_short' ||
+        parsed.dailyDateFormat === 'blank'
+          ? parsed.dailyDateFormat
+          : fallback.dailyDateFormat,
+      dailyOrientation:
+        parsed.dailyOrientation === 'portrait' || parsed.dailyOrientation === 'landscape'
+          ? parsed.dailyOrientation
+          : fallback.dailyOrientation,
+      dailySizeMode:
+        parsed.dailySizeMode === 'half_a4' || parsed.dailySizeMode === 'full_a4'
+          ? parsed.dailySizeMode
+          : fallback.dailySizeMode,
+      dailyUseHotelLogo:
+        typeof parsed.dailyUseHotelLogo === 'boolean'
+          ? parsed.dailyUseHotelLogo
+          : fallback.dailyUseHotelLogo,
+      dailyShowIncomeTable:
+        typeof parsed.dailyShowIncomeTable === 'boolean'
+          ? parsed.dailyShowIncomeTable
+          : fallback.dailyShowIncomeTable,
+      dailyIncomeRows: Array.isArray(parsed.dailyIncomeRows)
+        ? parsed.dailyIncomeRows
+        : fallback.dailyIncomeRows,
+      dailyMinRows:
+        typeof parsed.dailyMinRows === 'number' &&
+        parsed.dailyMinRows >= 6 &&
+        parsed.dailyMinRows <= 30
+          ? parsed.dailyMinRows
+          : fallback.dailyMinRows,
+      dailyUseSample:
+        typeof parsed.dailyUseSample === 'boolean'
+          ? parsed.dailyUseSample
+          : fallback.dailyUseSample,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function loadStoredDailyManualRows(): {
+  checkIns: DailyCheckInRow[] | null;
+  checkOuts: DailyCheckOutRow[] | null;
+} {
+  try {
+    const raw = localStorage.getItem(STORAGE_DAILY_MANUAL_ROWS_KEY);
+    if (!raw) return { checkIns: null, checkOuts: null };
+    const parsed = JSON.parse(raw) as {
+      checkIns?: DailyCheckInRow[] | null;
+      checkOuts?: DailyCheckOutRow[] | null;
+    };
+    return {
+      checkIns: Array.isArray(parsed?.checkIns) ? parsed.checkIns : null,
+      checkOuts: Array.isArray(parsed?.checkOuts) ? parsed.checkOuts : null,
+    };
+  } catch {
+    return { checkIns: null, checkOuts: null };
+  }
+}
+
+function loadStoredCancelPreview(): {
+  sampleBookings: SampleBookingRecord[];
+  cancelUseSample: boolean;
+} {
+  try {
+    const raw = localStorage.getItem(STORAGE_CANCEL_PREVIEW_KEY);
+    if (!raw) {
+      return { sampleBookings: INITIAL_SAMPLE_BOOKINGS, cancelUseSample: false };
+    }
+    const parsed = JSON.parse(raw) as {
+      sampleBookings?: SampleBookingRecord[];
+      cancelUseSample?: boolean;
+    };
+    return {
+      sampleBookings:
+        Array.isArray(parsed?.sampleBookings) && parsed.sampleBookings.length > 0
+          ? parsed.sampleBookings
+          : INITIAL_SAMPLE_BOOKINGS,
+      cancelUseSample:
+        typeof parsed?.cancelUseSample === 'boolean' ? parsed.cancelUseSample : false,
+    };
+  } catch {
+    return { sampleBookings: INITIAL_SAMPLE_BOOKINGS, cancelUseSample: false };
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('guest');
   const [documentMode, setDocumentMode] = useState<DocumentMode>('registration');
-  const [guest, setGuest] = useState<GuestRegistration>(() => createDefaultGuest());
+  const [guest, setGuest] = useState<GuestRegistration>(() => loadStoredGuestDraft());
   const [batchGuests, setBatchGuests] = useState<GuestRegistration[] | null>(null);
   const [selectedBatchIndices, setSelectedBatchIndices] = useState<number[]>([]);
   const [hotelSettings, setHotelSettings] = useState<HotelSettings>(() =>
@@ -274,30 +424,48 @@ export default function App() {
   const cardRef = useRef<HTMLElement | null>(null);
   const batchCardRefs = useRef<Array<HTMLElement | null>>([]);
 
+  const initialDailyConfig = useMemo(() => loadStoredDailyConfig(), []);
+  const initialDailyManual = useMemo(() => loadStoredDailyManualRows(), []);
+  const initialCancelPreview = useMemo(() => loadStoredCancelPreview(), []);
+
   // Daily Check-In / Check-Out Sheet state
-  const [dailyDate, setDailyDate] = useState<string>(() => getTodayISO(0));
-  const [dailyDateFormat, setDailyDateFormat] = useState<DailyDateFormat>('dmy');
-  const [dailyOrientation, setDailyOrientation] =
-    useState<DailySheetOrientation>('portrait');
-  const [dailySizeMode, setDailySizeMode] =
-    useState<DailySheetSizeMode>('half_a4');
-  const [dailyUseHotelLogo, setDailyUseHotelLogo] = useState<boolean>(false);
-  const [dailyShowIncomeTable, setDailyShowIncomeTable] = useState<boolean>(true);
-  const [dailyIncomeRows, setDailyIncomeRows] = useState<DailyIncomeRow[]>([]);
-  const [dailyMinRows, setDailyMinRows] = useState<number>(12);
+  const [dailyDate, setDailyDate] = useState<string>(() => initialDailyConfig.dailyDate);
+  const [dailyDateFormat, setDailyDateFormat] = useState<DailyDateFormat>(
+    () => initialDailyConfig.dailyDateFormat
+  );
+  const [dailyOrientation, setDailyOrientation] = useState<DailySheetOrientation>(
+    () => initialDailyConfig.dailyOrientation
+  );
+  const [dailySizeMode, setDailySizeMode] = useState<DailySheetSizeMode>(
+    () => initialDailyConfig.dailySizeMode
+  );
+  const [dailyUseHotelLogo, setDailyUseHotelLogo] = useState<boolean>(
+    () => initialDailyConfig.dailyUseHotelLogo
+  );
+  const [dailyShowIncomeTable, setDailyShowIncomeTable] = useState<boolean>(
+    () => initialDailyConfig.dailyShowIncomeTable
+  );
+  const [dailyIncomeRows, setDailyIncomeRows] = useState<DailyIncomeRow[]>(
+    () => initialDailyConfig.dailyIncomeRows
+  );
+  const [dailyMinRows, setDailyMinRows] = useState<number>(
+    () => initialDailyConfig.dailyMinRows
+  );
   const [dailyCheckInNameFontSize, setDailyCheckInNameFontSize] = useState<number>(
     () => loadStoredDailyNameFontSize()
   );
-  const [dailyUseSample, setDailyUseSample] = useState<boolean>(false);
+  const [dailyUseSample, setDailyUseSample] = useState<boolean>(
+    () => initialDailyConfig.dailyUseSample
+  );
   const [dailyOtaRules, setDailyOtaRules] = useState<OtaPrefixRule[]>(() =>
     loadStoredOtaRules()
   );
   const [dailyManualCheckIns, setDailyManualCheckIns] = useState<
     DailyCheckInRow[] | null
-  >(null);
+  >(() => initialDailyManual.checkIns);
   const [dailyManualCheckOuts, setDailyManualCheckOuts] = useState<
     DailyCheckOutRow[] | null
-  >(null);
+  >(() => initialDailyManual.checkOuts);
 
   // Google Auth & Sheets state (token kept in memory only inside googleAuth.ts)
   const [googleUser, setGoogleUser] = useState<User | null>(null);
@@ -312,9 +480,11 @@ export default function App() {
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [isSavingToSheet, setIsSavingToSheet] = useState(false);
   const [sampleBookings, setSampleBookings] = useState<SampleBookingRecord[]>(
-    () => INITIAL_SAMPLE_BOOKINGS
+    () => initialCancelPreview.sampleBookings
   );
-  const [cancelUseSample, setCancelUseSample] = useState<boolean>(false);
+  const [cancelUseSample, setCancelUseSample] = useState<boolean>(
+    () => initialCancelPreview.cancelUseSample
+  );
   const [confirmCancelAction, setConfirmCancelAction] = useState<{
     cancelled: boolean;
     rowNumber: number;
@@ -326,6 +496,8 @@ export default function App() {
   } | null>(null);
   const [isUpdatingCancelStatus, setIsUpdatingCancelStatus] = useState(false);
   const [sheetGuestModalOpen, setSheetGuestModalOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -378,6 +550,180 @@ export default function App() {
       // ignore
     }
   }, [dailyCheckInNameFontSize]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_GUEST_DRAFT_KEY, JSON.stringify(guest));
+    } catch {
+      // ignore quota errors
+    }
+  }, [guest]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_DAILY_CONFIG_KEY,
+        JSON.stringify({
+          dailyDate,
+          dailyDateFormat,
+          dailyOrientation,
+          dailySizeMode,
+          dailyUseHotelLogo,
+          dailyShowIncomeTable,
+          dailyIncomeRows,
+          dailyMinRows,
+          dailyUseSample,
+        })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    dailyDate,
+    dailyDateFormat,
+    dailyOrientation,
+    dailySizeMode,
+    dailyUseHotelLogo,
+    dailyShowIncomeTable,
+    dailyIncomeRows,
+    dailyMinRows,
+    dailyUseSample,
+  ]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_DAILY_MANUAL_ROWS_KEY,
+        JSON.stringify({
+          checkIns: dailyManualCheckIns,
+          checkOuts: dailyManualCheckOuts,
+        })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [dailyManualCheckIns, dailyManualCheckOuts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_CANCEL_PREVIEW_KEY,
+        JSON.stringify({ sampleBookings, cancelUseSample })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [sampleBookings, cancelUseSample]);
+
+  const handleGuestChange = useCallback(
+    (updated: GuestRegistration) => {
+      const nonRefundableChanged =
+        updated.invoiceNonRefundableText !== guest.invoiceNonRefundableText &&
+        updated.invoiceNonRefundableText !== undefined;
+      setGuest(updated);
+      if (nonRefundableChanged) {
+        setHotelSettings((prevSettings) => ({
+          ...prevSettings,
+          defaultNonRefundableText: updated.invoiceNonRefundableText,
+        }));
+      }
+    },
+    [guest.invoiceNonRefundableText]
+  );
+
+  const handleResetNonRefundableDefault = useCallback(() => {
+    setHotelSettings((prev) => ({
+      ...prev,
+      defaultNonRefundableText: undefined,
+    }));
+    showToast('คืนค่าข้อความ Payment Non-Refundable เป็นค่าเริ่มต้นแล้ว');
+  }, [showToast]);
+
+  const handleSaveAllLocal = useCallback(() => {
+    const nextSettings: HotelSettings =
+      guest.invoiceNonRefundableText !== undefined
+        ? {
+            ...hotelSettings,
+            defaultNonRefundableText: guest.invoiceNonRefundableText,
+          }
+        : hotelSettings;
+
+    if (
+      guest.invoiceNonRefundableText !== undefined &&
+      hotelSettings.defaultNonRefundableText !== guest.invoiceNonRefundableText
+    ) {
+      setHotelSettings(nextSettings);
+    }
+
+    try {
+      localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(nextSettings));
+      localStorage.setItem(STORAGE_TEMPLATES_KEY, JSON.stringify(savedTemplates));
+      localStorage.setItem(STORAGE_MAPPING_KEY, JSON.stringify(mapping));
+      localStorage.setItem(STORAGE_OTA_RULES_KEY, JSON.stringify(dailyOtaRules));
+      localStorage.setItem(
+        STORAGE_DAILY_NAME_FONT_SIZE_KEY,
+        String(dailyCheckInNameFontSize)
+      );
+      localStorage.setItem(STORAGE_GUEST_DRAFT_KEY, JSON.stringify(guest));
+      localStorage.setItem(
+        STORAGE_DAILY_CONFIG_KEY,
+        JSON.stringify({
+          dailyDate,
+          dailyDateFormat,
+          dailyOrientation,
+          dailySizeMode,
+          dailyUseHotelLogo,
+          dailyShowIncomeTable,
+          dailyIncomeRows,
+          dailyMinRows,
+          dailyUseSample,
+        })
+      );
+      localStorage.setItem(
+        STORAGE_DAILY_MANUAL_ROWS_KEY,
+        JSON.stringify({
+          checkIns: dailyManualCheckIns,
+          checkOuts: dailyManualCheckOuts,
+        })
+      );
+      localStorage.setItem(
+        STORAGE_CANCEL_PREVIEW_KEY,
+        JSON.stringify({ sampleBookings, cancelUseSample })
+      );
+    } catch {
+      // ignore quota errors
+    }
+
+    setJustSaved(true);
+    if (saveFeedbackTimerRef.current) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+    }
+    saveFeedbackTimerRef.current = window.setTimeout(() => {
+      setJustSaved(false);
+    }, 2200);
+    showToast('บันทึกข้อมูลและการแก้ไขทั้งหมดเรียบร้อยแล้ว');
+  }, [
+    cancelUseSample,
+    dailyCheckInNameFontSize,
+    dailyDate,
+    dailyDateFormat,
+    dailyIncomeRows,
+    dailyManualCheckIns,
+    dailyManualCheckOuts,
+    dailyMinRows,
+    dailyOrientation,
+    dailyOtaRules,
+    dailyShowIncomeTable,
+    dailySizeMode,
+    dailyUseHotelLogo,
+    dailyUseSample,
+    guest,
+    hotelSettings,
+    mapping,
+    sampleBookings,
+    savedTemplates,
+    showToast,
+  ]);
 
   const isSheetConnected = Boolean(hasToken && sheetData);
   const isShowingSampleDaily = !isSheetConnected || dailyUseSample;
@@ -1058,8 +1404,29 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary CTA */}
-        <div className="shrink-0">
+        {/* Zone 3: Primary CTAs (Save + Print) */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSaveAllLocal}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              justSaved
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            {justSaved ? (
+              <>
+                <Check className="h-4 w-4" />
+                บันทึกแล้ว
+              </>
+            ) : (
+              <>
+                <Save className="h-4 w-4" />
+                บันทึก
+              </>
+            )}
+          </button>
           <button
             type="button"
             onClick={handlePrint}
@@ -1103,8 +1470,12 @@ export default function App() {
               guest={guest}
               documentMode={documentMode}
               languageMode={hotelSettings.languageMode}
-              onChange={setGuest}
+              savedDefaultNonRefundableText={hotelSettings.defaultNonRefundableText}
+              onResetNonRefundableDefault={handleResetNonRefundableDefault}
+              onChange={handleGuestChange}
               onResetGuest={() => setGuest(createDefaultGuest())}
+              onSaveLocal={handleSaveAllLocal}
+              justSaved={justSaved}
               onOpenSignaturePad={() => setSignatureModalOpen(true)}
               isSheetConnected={Boolean(hasToken && sheetData)}
               onRequestSaveToSheet={() => setConfirmSaveOpen(true)}
@@ -1192,6 +1563,8 @@ export default function App() {
                 setDailyManualCheckOuts(null);
               }}
               onPrint={handlePrint}
+              onSaveLocal={handleSaveAllLocal}
+              justSaved={justSaved}
             />
           )}
 
@@ -1216,6 +1589,8 @@ export default function App() {
                 requestSheetCancelAction(rowIdx, false)
               }
               activeGuest={guest}
+              onSaveLocal={handleSaveAllLocal}
+              justSaved={justSaved}
             />
           )}
 
@@ -1229,6 +1604,8 @@ export default function App() {
               onDeleteTemplate={handleDeleteTemplate}
               onResetAllSettings={handleResetAllSettings}
               onNotify={showToast}
+              onSaveLocal={handleSaveAllLocal}
+              justSaved={justSaved}
             />
           )}
 
@@ -1263,6 +1640,8 @@ export default function App() {
               onRequestRestoreRow={(rowIdx) =>
                 requestSheetCancelAction(rowIdx, false)
               }
+              onSaveLocal={handleSaveAllLocal}
+              justSaved={justSaved}
             />
           )}
         </aside>
@@ -1609,11 +1988,15 @@ export default function App() {
                 guest={guest}
                 documentMode={documentMode}
                 languageMode={hotelSettings.languageMode}
-                onChange={setGuest}
+                savedDefaultNonRefundableText={hotelSettings.defaultNonRefundableText}
+                onResetNonRefundableDefault={handleResetNonRefundableDefault}
+                onChange={handleGuestChange}
                 onResetGuest={() => {
                   setGuest(createDefaultGuest());
                   setSheetGuestModalOpen(false);
                 }}
+                onSaveLocal={handleSaveAllLocal}
+                justSaved={justSaved}
                 onOpenSignaturePad={() => setSignatureModalOpen(true)}
                 isSheetConnected={Boolean(hasToken && sheetData)}
                 onRequestSaveToSheet={() => setConfirmSaveOpen(true)}

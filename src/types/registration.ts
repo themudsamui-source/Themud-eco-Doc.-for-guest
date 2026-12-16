@@ -143,6 +143,7 @@ export interface HotelSettings {
   invoicePaymentNoteEn?: string;
   acknowledgementText: string;
   acknowledgementTextEn?: string;
+  defaultNonRefundableText?: string;
 }
 
 export interface PolicyTemplate {

@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Ban,
+  Check,
   FileSpreadsheet,
   Printer,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   X,
 } from 'lucide-react';
@@ -118,6 +120,8 @@ interface CancellationManagerPanelProps {
   onRequestCancelSheetRow: (rowIndexZeroBased: number) => void;
   onRequestRestoreSheetRow: (rowIndexZeroBased: number) => void;
   activeGuest: GuestRegistration;
+  onSaveLocal?: () => void;
+  justSaved?: boolean;
 }
 
 type StatusFilter = 'all' | 'active' | 'cancelled';
@@ -138,6 +142,8 @@ export const CancellationManagerPanel: React.FC<CancellationManagerPanelProps> =
   onRequestCancelSheetRow,
   onRequestRestoreSheetRow,
   activeGuest,
+  onSaveLocal,
+  justSaved = false,
 }) => {
   const [bookingSearch, setBookingSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -242,15 +248,40 @@ export const CancellationManagerPanel: React.FC<CancellationManagerPanelProps> =
     <div className="space-y-5 pb-8">
       {/* Header */}
       <div className="border-b border-slate-200 pb-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-900">
             ค้นหาและยกเลิกการจอง (Cancel)
           </h2>
-          {cancelledTotalCount > 0 && (
-            <span className="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-600">
-              Cancel {cancelledTotalCount} รายการ
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {cancelledTotalCount > 0 && (
+              <span className="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-600">
+                Cancel {cancelledTotalCount} รายการ
+              </span>
+            )}
+            {onSaveLocal && (
+              <button
+                type="button"
+                onClick={onSaveLocal}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  justSaved
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+                }`}
+              >
+                {justSaved ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    บันทึกแล้ว
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5" />
+                    บันทึก
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
           ค้นหาจากหมายเลขการจองเพื่อกดยกเลิกโดยไม่ต้องลบแถวใน Google Sheets ระบบจะบันทึกคำว่า{' '}
