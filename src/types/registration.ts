@@ -16,6 +16,7 @@ export interface DailyCheckInRow {
   bookingId: string;
   name: string;
   payment: string;
+  nameFontSize?: number;
 }
 
 export interface DailyCheckOutRow {

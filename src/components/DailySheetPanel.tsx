@@ -40,6 +40,8 @@ interface DailySheetPanelProps {
   onChangeIncomeRows: (rows: DailyIncomeRow[]) => void;
   minRows: number;
   onChangeMinRows: (rows: number) => void;
+  checkInNameFontSize: number;
+  onChangeCheckInNameFontSize: (size: number) => void;
   isSheetConnected: boolean;
   sheetData: SheetDataState | null;
   isLoadingSheet: boolean;
@@ -75,6 +77,8 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
   onChangeIncomeRows,
   minRows,
   onChangeMinRows,
+  checkInNameFontSize,
+  onChangeCheckInNameFontSize,
   isSheetConnected,
   sheetData,
   isLoadingSheet,
@@ -474,6 +478,64 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
               className="w-full accent-slate-900"
             />
           </div>
+
+          <div className="sm:col-span-2 rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-800">
+                ขนาดตัวอักษรชื่อลูกค้า (Check-In Name)
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeCheckInNameFontSize(
+                      Math.max(7.5, Number((checkInNameFontSize - 0.5).toFixed(1)))
+                    )
+                  }
+                  className="h-6 w-6 rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  aria-label="ลดขนาดตัวอักษรชื่อลูกค้า"
+                >
+                  −
+                </button>
+                <span className="min-w-[48px] text-center text-xs font-mono-tabular font-semibold text-slate-900">
+                  {checkInNameFontSize} px
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeCheckInNameFontSize(
+                      Math.min(15, Number((checkInNameFontSize + 0.5).toFixed(1)))
+                    )
+                  }
+                  className="h-6 w-6 rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  aria-label="เพิ่มขนาดตัวอักษรชื่อลูกค้า"
+                >
+                  +
+                </button>
+                {checkInNameFontSize !== 11.5 && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeCheckInNameFontSize(11.5)}
+                    className="ml-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100"
+                  >
+                    ค่าเริ่มต้น
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              type="range"
+              min={7.5}
+              max={15}
+              step={0.5}
+              value={checkInNameFontSize}
+              onChange={(e) => onChangeCheckInNameFontSize(Number(e.target.value))}
+              className="w-full accent-slate-900"
+            />
+            <p className="text-[11px] text-slate-500">
+              ลดขนาดลงได้เมื่อชื่อลูกค้ายาวมาก (หรือปรับแยกเฉพาะรายชื่อได้ที่รายการด้านล่าง)
+            </p>
+          </div>
         </div>
       </section>
 
@@ -505,13 +567,18 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
         {/* Check-In List */}
         <div className="rounded-md border border-slate-200 bg-white p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-900">
-              ฝั่งซ้าย: Check-In ({checkIns.length} รายการ)
-            </span>
+            <div>
+              <span className="text-xs font-semibold text-slate-900">
+                ฝั่งซ้าย: Check-In ({checkIns.length} รายการ)
+              </span>
+              <p className="text-[11px] text-slate-500">
+                ปรับขนาดตัวอักษรเฉพาะรายชื่อที่ยาวมากได้จากช่องขนาดขวาสุด
+              </p>
+            </div>
             <button
               type="button"
               onClick={addCheckInRow}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100"
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
             >
               <Plus className="h-3 w-3" />
               เพิ่มแถว
@@ -522,7 +589,7 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
             {checkIns.map((row) => (
               <div
                 key={row.id}
-                className="grid grid-cols-[62px_100px_1fr_auto] gap-1.5 items-center"
+                className="grid grid-cols-[54px_86px_1fr_62px_auto] gap-1.5 items-center"
               >
                 <input
                   type="text"
@@ -547,6 +614,25 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
                   placeholder="Guest Name"
                   className="min-w-0 rounded border border-slate-300 px-2 py-1 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                 />
+                <select
+                  value={row.nameFontSize ?? ''}
+                  onChange={(e) =>
+                    updateCheckInRow(row.id, {
+                      nameFontSize: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                  title="ปรับขนาดตัวอักษรเฉพาะชื่อนี้ (px)"
+                  className="rounded border border-slate-300 bg-slate-50 px-1 py-1 text-[11px] font-mono-tabular text-slate-700 focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="">หลัก</option>
+                  {[7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 13, 14].map(
+                    (sz) => (
+                      <option key={sz} value={sz}>
+                        {sz}px
+                      </option>
+                    )
+                  )}
+                </select>
                 <button
                   type="button"
                   onClick={() => removeCheckInRow(row.id)}

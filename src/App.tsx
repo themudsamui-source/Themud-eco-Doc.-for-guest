@@ -78,6 +78,7 @@ const STORAGE_TEMPLATES_KEY = 'regisdesk_policy_templates_v1';
 const STORAGE_SHEET_ID_KEY = 'regisdesk_last_spreadsheet_id_v1';
 const STORAGE_MAPPING_KEY = 'regisdesk_sheet_mapping_v1';
 const STORAGE_OTA_RULES_KEY = 'regisdesk_ota_prefix_rules_v1';
+const STORAGE_DAILY_NAME_FONT_SIZE_KEY = 'regisdesk_daily_name_font_size_v1';
 
 function isOldPlaceholderPolicies(policies?: HotelSettings['policies']): boolean {
   if (!Array.isArray(policies) || policies.length === 0) return true;
@@ -232,6 +233,20 @@ function loadStoredOtaRules(): OtaPrefixRule[] {
   }
 }
 
+function loadStoredDailyNameFontSize(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_DAILY_NAME_FONT_SIZE_KEY);
+    if (!raw) return 11.5;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 7.5 && parsed <= 15) {
+      return parsed;
+    }
+    return 11.5;
+  } catch {
+    return 11.5;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('guest');
   const [documentMode, setDocumentMode] = useState<DocumentMode>('registration');
@@ -262,6 +277,9 @@ export default function App() {
   const [dailyShowIncomeTable, setDailyShowIncomeTable] = useState<boolean>(true);
   const [dailyIncomeRows, setDailyIncomeRows] = useState<DailyIncomeRow[]>([]);
   const [dailyMinRows, setDailyMinRows] = useState<number>(12);
+  const [dailyCheckInNameFontSize, setDailyCheckInNameFontSize] = useState<number>(
+    () => loadStoredDailyNameFontSize()
+  );
   const [dailyUseSample, setDailyUseSample] = useState<boolean>(false);
   const [dailyOtaRules, setDailyOtaRules] = useState<OtaPrefixRule[]>(() =>
     loadStoredOtaRules()
@@ -326,6 +344,17 @@ export default function App() {
       // ignore
     }
   }, [dailyOtaRules]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_DAILY_NAME_FONT_SIZE_KEY,
+        String(dailyCheckInNameFontSize)
+      );
+    } catch {
+      // ignore
+    }
+  }, [dailyCheckInNameFontSize]);
 
   const isSheetConnected = Boolean(hasToken && sheetData);
   const isShowingSampleDaily = !isSheetConnected || dailyUseSample;
@@ -904,6 +933,8 @@ export default function App() {
               onChangeIncomeRows={setDailyIncomeRows}
               minRows={dailyMinRows}
               onChangeMinRows={setDailyMinRows}
+              checkInNameFontSize={dailyCheckInNameFontSize}
+              onChangeCheckInNameFontSize={setDailyCheckInNameFontSize}
               isSheetConnected={isSheetConnected}
               sheetData={sheetData}
               isLoadingSheet={isLoadingSheet}
@@ -1182,6 +1213,7 @@ export default function App() {
                     checkOuts={activeDailyCheckOuts}
                     showIncomeTable={dailyShowIncomeTable}
                     incomeRows={dailyIncomeRows}
+                    checkInNameFontSize={dailyCheckInNameFontSize}
                     cardRef={cardRef}
                   />
                 ) : (

@@ -30,6 +30,7 @@ interface PrintableDailySheetProps {
   checkOuts: DailyCheckOutRow[];
   showIncomeTable: boolean;
   incomeRows: DailyIncomeRow[];
+  checkInNameFontSize?: number;
   cardRef?: React.Ref<HTMLElement>;
 }
 
@@ -62,6 +63,7 @@ export const PrintableDailySheet: React.FC<PrintableDailySheetProps> = ({
   checkOuts,
   showIncomeTable,
   incomeRows,
+  checkInNameFontSize = 11.5,
   cardRef,
 }) => {
   const isLandscape = orientation === 'landscape';
@@ -159,6 +161,7 @@ export const PrintableDailySheet: React.FC<PrintableDailySheetProps> = ({
     incomeRows,
     selectedDate,
     dateFormat,
+    checkInNameFontSize,
   ]);
 
   useEffect(() => {
@@ -375,9 +378,13 @@ export const PrintableDailySheet: React.FC<PrintableDailySheetProps> = ({
                     {ci?.bookingId || ''}
                   </td>
                   <td
-                    className={`border-r border-slate-950 px-1.5 pt-0.5 pb-[3px] text-left font-medium leading-tight break-words align-bottom ${
-                      isLandscape ? 'text-[13px]' : 'text-[11.5px]'
-                    }`}
+                    className="border-r border-slate-950 px-1.5 pt-0.5 pb-[3px] text-left font-medium leading-tight break-words align-bottom"
+                    style={{
+                      fontSize: `${
+                        ci?.nameFontSize ??
+                        (isLandscape ? checkInNameFontSize + 1.5 : checkInNameFontSize)
+                      }px`,
+                    }}
                   >
                     {ci?.name || ''}
                   </td>
