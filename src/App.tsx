@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { User } from 'firebase/auth';
-import { FileDown, Printer, X } from 'lucide-react';
+import { Ban, FileDown, Printer, X } from 'lucide-react';
 import {
   DailyCheckInRow,
   DailyCheckOutRow,
@@ -47,15 +47,22 @@ import {
   EMPTY_MAPPING,
   extractSpreadsheetId,
   inferColumnMapping,
+  isBookingCancelledStatus,
   loadSpreadsheetAndTab,
   rowToGuestRegistration,
   SheetsApiError,
+  updateBookingCancelStatusInSheet,
   updateGuestRowInSheet,
 } from './lib/googleSheets';
 import { GuestEditorPanel } from './components/GuestEditorPanel';
 import { HotelSettingsPanel } from './components/HotelSettingsPanel';
 import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
 import { DailySheetPanel } from './components/DailySheetPanel';
+import {
+  CancellationManagerPanel,
+  INITIAL_SAMPLE_BOOKINGS,
+  SampleBookingRecord,
+} from './components/CancellationManagerPanel';
 import { PrintableRegistrationCard } from './components/PrintableRegistrationCard';
 import {
   DailyDateFormat,
@@ -70,6 +77,7 @@ type WorkspaceTab =
   | 'confirmation'
   | 'invoice'
   | 'dailySheet'
+  | 'cancelled'
   | 'hotel'
   | 'sheets';
 
@@ -303,6 +311,20 @@ export default function App() {
   // Explicit user confirmation modal before mutating Google Sheets
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [isSavingToSheet, setIsSavingToSheet] = useState(false);
+  const [sampleBookings, setSampleBookings] = useState<SampleBookingRecord[]>(
+    () => INITIAL_SAMPLE_BOOKINGS
+  );
+  const [cancelUseSample, setCancelUseSample] = useState<boolean>(false);
+  const [confirmCancelAction, setConfirmCancelAction] = useState<{
+    cancelled: boolean;
+    rowNumber: number;
+    bookingRef: string;
+    guestName: string;
+    roomNumber: string;
+    checkInDate: string;
+    checkOutDate: string;
+  } | null>(null);
+  const [isUpdatingCancelStatus, setIsUpdatingCancelStatus] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -361,8 +383,15 @@ export default function App() {
 
   const computedDailyRows = useMemo(() => {
     if (isShowingSampleDaily || !sheetData) {
+      const cancelledNames = new Set(
+        sampleBookings
+          .filter((b) => b.isCancelled)
+          .map((b) => b.guestName.trim().toLowerCase())
+      );
       return {
-        checkIns: SAMPLE_DAILY_CHECKINS,
+        checkIns: SAMPLE_DAILY_CHECKINS.filter(
+          (ci) => !cancelledNames.has(ci.name.trim().toLowerCase())
+        ),
         checkOuts: SAMPLE_DAILY_CHECKOUTS,
       };
     }
@@ -372,7 +401,14 @@ export default function App() {
       dailyDate,
       dailyOtaRules
     );
-  }, [isShowingSampleDaily, sheetData, mapping, dailyDate, dailyOtaRules]);
+  }, [
+    isShowingSampleDaily,
+    sampleBookings,
+    sheetData,
+    mapping,
+    dailyDate,
+    dailyOtaRules,
+  ]);
 
   const activeDailyCheckIns =
     dailyManualCheckIns !== null ? dailyManualCheckIns : computedDailyRows.checkIns;
@@ -546,7 +582,145 @@ export default function App() {
     );
     setBatchGuests(null);
     setGuest(loaded);
-    showToast(`โหลดข้อมูล "${loaded.guestName || `แถวที่ ${sheetRowNumber}`}" ลงใบลงทะเบียนแล้ว`);
+    if (isBookingCancelledStatus(loaded.bookingStatus)) {
+      setDocumentMode('registration');
+      showToast(
+        `รายการ "${loaded.guestName || loaded.bookingRef}" ถูกยกเลิกแล้ว (Cancel) — ไม่แสดงในหน้าปริ้น Registration Card`
+      );
+    } else {
+      showToast(`โหลดข้อมูล "${loaded.guestName || `แถวที่ ${sheetRowNumber}`}" ลงใบลงทะเบียนแล้ว`);
+    }
+  };
+
+  const requestSheetCancelAction = useCallback(
+    (rowIndexZeroBased: number, cancelled: boolean) => {
+      if (!sheetData) return;
+      const row = sheetData.rows[rowIndexZeroBased];
+      if (!row) return;
+      const sheetRowNumber = rowIndexZeroBased + 2;
+      const parsed = rowToGuestRegistration(
+        row,
+        sheetRowNumber,
+        sheetData.headers,
+        mapping,
+        createDefaultGuest()
+      );
+      setConfirmCancelAction({
+        cancelled,
+        rowNumber: sheetRowNumber,
+        bookingRef: parsed.bookingRef,
+        guestName: parsed.guestName || `แถวที่ ${sheetRowNumber}`,
+        roomNumber: parsed.roomNumber,
+        checkInDate: parsed.checkInDate,
+        checkOutDate: parsed.checkOutDate,
+      });
+    },
+    [sheetData, mapping]
+  );
+
+  const handleConfirmCancelStatus = async () => {
+    if (!sheetData || !confirmCancelAction) return;
+    const token = getAccessToken();
+    if (!token) {
+      setConfirmCancelAction(null);
+      setHasToken(false);
+      return;
+    }
+
+    const activeTabMeta = sheetData.tabs.find(
+      (t) => t.title === sheetData.selectedTab
+    );
+    const tabSheetId = activeTabMeta?.sheetId ?? 0;
+
+    setIsUpdatingCancelStatus(true);
+    setSheetError(null);
+    try {
+      const { statusHeaderName } = await updateBookingCancelStatusInSheet({
+        accessToken: token,
+        spreadsheetId: sheetData.spreadsheetId,
+        tabName: sheetData.selectedTab,
+        tabSheetId,
+        rowNumber: confirmCancelAction.rowNumber,
+        headers: sheetData.headers,
+        mapping,
+        cancelled: confirmCancelAction.cancelled,
+      });
+
+      if (mapping.bookingStatus !== statusHeaderName) {
+        setMapping((prev) => ({ ...prev, bookingStatus: statusHeaderName }));
+      }
+
+      if (guest.rowNumber === confirmCancelAction.rowNumber) {
+        setGuest((prev) => ({
+          ...prev,
+          bookingStatus: confirmCancelAction.cancelled ? 'ยกเลิก' : '',
+        }));
+      }
+
+      setConfirmCancelAction(null);
+      setDailyManualCheckIns(null);
+      setDailyManualCheckOuts(null);
+      await handleConnectSpreadsheet(sheetData.spreadsheetId, sheetData.selectedTab);
+      showToast(
+        confirmCancelAction.cancelled
+          ? `บันทึกสถานะ "ยกเลิก (ตัวสีแดง)" แถวที่ ${confirmCancelAction.rowNumber} ใน Google Sheets เรียบร้อย`
+          : `คืนสถานะปกติแถวที่ ${confirmCancelAction.rowNumber} ใน Google Sheets เรียบร้อย`
+      );
+    } catch (err) {
+      setConfirmCancelAction(null);
+      handleApiError(err, 'ไม่สามารถอัปเดตสถานะยกเลิกใน Google Sheets ได้');
+    } finally {
+      setIsUpdatingCancelStatus(false);
+    }
+  };
+
+  const handleToggleSampleCancel = (id: string, cancelled: boolean) => {
+    const target = sampleBookings.find((b) => b.id === id);
+    setSampleBookings((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, isCancelled: cancelled } : b))
+    );
+    if (
+      target &&
+      guest.bookingRef === target.bookingRef &&
+      guest.guestName === target.guestName
+    ) {
+      setGuest((prev) => ({
+        ...prev,
+        bookingStatus: cancelled ? 'ยกเลิก' : '',
+      }));
+    }
+    setDailyManualCheckIns(null);
+    setDailyManualCheckOuts(null);
+    showToast(
+      cancelled
+        ? 'บันทึกสถานะ Cancel (ตัวอย่าง) — รายการนี้จะไม่แสดงในหน้าปริ้น Registration Card และ Daily Check-In'
+        : 'คืนสถานะปกติเรียบร้อยแล้ว (ตัวอย่าง)'
+    );
+  };
+
+  const handleInspectSampleBooking = (sample: SampleBookingRecord) => {
+    const base = createDefaultGuest();
+    setBatchGuests(null);
+    setDocumentMode('registration');
+    setGuest({
+      ...base,
+      rowNumber: undefined,
+      bookingRef: sample.bookingRef,
+      guestName: sample.guestName,
+      roomNumber: sample.roomNumber,
+      otaChannel: sample.otaChannel,
+      checkInDate: sample.checkInDate,
+      checkOutDate: sample.checkOutDate,
+      paymentStatus: sample.paymentStatus,
+      roomRate: sample.roomRate,
+      currency: sample.currency,
+      bookingStatus: sample.isCancelled ? 'ยกเลิก' : '',
+    });
+    if (sample.isCancelled) {
+      showToast('รายการนี้ถูกยกเลิกแล้ว (Cancel) — จึงไม่แสดงใบลงทะเบียนสำหรับพิมพ์');
+    } else {
+      showToast(`โหลดตัวอย่าง "${sample.guestName}" ลงหน้าพรีวิวแล้ว`);
+    }
   };
 
   const buildGuestsFromIndices = useCallback(
@@ -787,16 +961,36 @@ export default function App() {
     }
   }, []);
 
+  const isCurrentGuestCancelled = isBookingCancelledStatus(guest.bookingStatus);
+  const isRegistrationBlockedByCancel =
+    documentMode === 'registration' &&
+    !activeBatchList &&
+    isCurrentGuestCancelled;
+
   const handlePrint = () => {
+    if (isRegistrationBlockedByCancel) {
+      showToast('ไม่สามารถพิมพ์ Registration Card ได้ เนื่องจากรายการจองนี้ถูกยกเลิก (Cancel) แล้ว');
+      return;
+    }
     triggerPrint();
   };
 
   const handleBatchPrint = (indices: number[]) => {
-    const guestsList = buildGuestsFromIndices(indices);
-    if (guestsList.length === 0) return;
-    batchCardRefs.current.length = guestsList.length;
+    const allSelected = buildGuestsFromIndices(indices);
+    const activeGuests = allSelected.filter(
+      (g) => !isBookingCancelledStatus(g.bookingStatus)
+    );
+    const skippedCount = allSelected.length - activeGuests.length;
+    if (activeGuests.length === 0) {
+      showToast('รายการที่เลือกถูกยกเลิก (Cancel) ทั้งหมด จึงไม่แสดงในหน้าปริ้น Registration Card');
+      return;
+    }
+    if (skippedCount > 0) {
+      showToast(`ข้าม ${skippedCount} รายการที่ถูกยกเลิก (Cancel) ออกจากชุดพิมพ์แล้ว`);
+    }
+    batchCardRefs.current.length = activeGuests.length;
     flushSync(() => {
-      setBatchGuests(guestsList);
+      setBatchGuests(activeGuests);
     });
     triggerPrint();
   };
@@ -812,7 +1006,7 @@ export default function App() {
 
         {/* Zone 2: Concise single-line navigation tabs */}
         <nav
-          className="flex items-center gap-6 overflow-x-auto text-sm font-medium"
+          className="flex items-center gap-4 xl:gap-6 overflow-x-auto text-sm font-medium"
           aria-label="Workspace Navigation"
         >
           {(
@@ -821,6 +1015,7 @@ export default function App() {
               { id: 'confirmation', label: 'Reservation Confirmation' },
               { id: 'invoice', label: 'Invoice' },
               { id: 'dailySheet', label: 'Daily Check-In / Out' },
+              { id: 'cancelled', label: 'ยกเลิกการจอง' },
               { id: 'hotel', label: 'ตั้งค่าโรงแรมและนโยบาย' },
               { id: 'sheets', label: 'Google Sheets' },
             ] as const
@@ -835,6 +1030,7 @@ export default function App() {
                   if (tab.id === 'guest') setDocumentMode('registration');
                   if (tab.id === 'confirmation') setDocumentMode('confirmation');
                   if (tab.id === 'invoice') setDocumentMode('invoice');
+                  if (tab.id === 'cancelled') setDocumentMode('registration');
                   if (tab.id === 'dailySheet') {
                     setDocumentMode('dailySheet');
                     setBatchGuests(null);
@@ -845,7 +1041,11 @@ export default function App() {
                 }}
                 className={`border-b-2 py-1 text-sm transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'border-slate-900 font-semibold text-slate-950'
+                    ? tab.id === 'cancelled'
+                      ? 'border-rose-600 font-semibold text-rose-600'
+                      : 'border-slate-900 font-semibold text-slate-950'
+                    : tab.id === 'cancelled'
+                    ? 'border-transparent text-rose-600/80 hover:text-rose-700'
                     : 'border-transparent text-slate-500 hover:text-slate-900'
                 }`}
               >
@@ -860,11 +1060,21 @@ export default function App() {
           <button
             type="button"
             onClick={handlePrint}
-            disabled={isExportingPdf}
-            className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            disabled={isExportingPdf || isRegistrationBlockedByCancel}
+            className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs font-medium text-white disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 ${
+              isRegistrationBlockedByCancel
+                ? 'bg-rose-600 cursor-not-allowed'
+                : 'bg-slate-900 hover:bg-slate-800'
+            }`}
           >
-            <Printer className="h-4 w-4" />
-            {isExportingPdf
+            {isRegistrationBlockedByCancel ? (
+              <Ban className="h-4 w-4" />
+            ) : (
+              <Printer className="h-4 w-4" />
+            )}
+            {isRegistrationBlockedByCancel
+              ? 'ถูกยกเลิก (ไม่แสดงหน้าปริ้น)'
+              : isExportingPdf
               ? 'กำลังเตรียมไฟล์ A4...'
               : activeBatchList
               ? `พิมพ์ทั้งหมด (${activeBatchList.length} ใบ)`
@@ -894,6 +1104,16 @@ export default function App() {
               onOpenSignaturePad={() => setSignatureModalOpen(true)}
               isSheetConnected={Boolean(hasToken && sheetData)}
               onRequestSaveToSheet={() => setConfirmSaveOpen(true)}
+              onRequestCancelCurrentGuest={
+                guest.rowNumber
+                  ? () => requestSheetCancelAction((guest.rowNumber ?? 2) - 2, true)
+                  : undefined
+              }
+              onRequestRestoreCurrentGuest={
+                guest.rowNumber
+                  ? () => requestSheetCancelAction((guest.rowNumber ?? 2) - 2, false)
+                  : undefined
+              }
               onOpenHotelSection={(sectionId) => {
                 setActiveTab('hotel');
                 window.setTimeout(() => {
@@ -971,6 +1191,30 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'cancelled' && (
+            <CancellationManagerPanel
+              isSheetConnected={isSheetConnected}
+              sheetData={sheetData}
+              mapping={mapping}
+              isLoadingSheet={isLoadingSheet}
+              onRefreshSheet={handleRefreshSheet}
+              onOpenSheetsTab={() => setActiveTab('sheets')}
+              useSamplePreview={cancelUseSample}
+              onToggleSamplePreview={setCancelUseSample}
+              sampleBookings={sampleBookings}
+              onToggleSampleCancel={handleToggleSampleCancel}
+              onInspectSampleBooking={handleInspectSampleBooking}
+              onSelectSheetGuestRow={handleSelectGuestRow}
+              onRequestCancelSheetRow={(rowIdx) =>
+                requestSheetCancelAction(rowIdx, true)
+              }
+              onRequestRestoreSheetRow={(rowIdx) =>
+                requestSheetCancelAction(rowIdx, false)
+              }
+              activeGuest={guest}
+            />
+          )}
+
           {activeTab === 'hotel' && (
             <HotelSettingsPanel
               settings={hotelSettings}
@@ -1007,6 +1251,10 @@ export default function App() {
               selectedBatchIndices={selectedBatchIndices}
               onChangeBatchIndices={setSelectedBatchIndices}
               onBatchPrint={handleBatchPrint}
+              onRequestCancelRow={(rowIdx) => requestSheetCancelAction(rowIdx, true)}
+              onRequestRestoreRow={(rowIdx) =>
+                requestSheetCancelAction(rowIdx, false)
+              }
             />
           )}
         </aside>
@@ -1130,7 +1378,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleExportPdf(false)}
-                disabled={isExportingPdf}
+                disabled={isExportingPdf || isRegistrationBlockedByCancel}
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
               >
                 <FileDown className="h-3.5 w-3.5" />
@@ -1216,6 +1464,57 @@ export default function App() {
                     checkInNameFontSize={dailyCheckInNameFontSize}
                     cardRef={cardRef}
                   />
+                ) : isRegistrationBlockedByCancel ? (
+                  <div className="a4-sheet mx-auto border border-rose-200 bg-white p-12 shadow-md flex flex-col items-center justify-center text-center">
+                    <div className="max-w-md space-y-4">
+                      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-rose-200 bg-rose-50 text-rose-600">
+                        <Ban className="h-7 w-7" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <span className="inline-block rounded border border-rose-300 bg-rose-100 px-3 py-1 text-xs font-bold text-rose-600">
+                          สถานะ: Cancel (ยกเลิกการจอง)
+                        </span>
+                        <h3 className="pt-2 text-lg font-bold text-slate-900">
+                          ไม่แสดงในหน้าปริ้น Registration Card
+                        </h3>
+                        <p className="text-sm leading-relaxed text-slate-600">
+                          การจองนี้ถูกระบุว่า <strong className="text-rose-600">Cancel / ยกเลิกแล้ว</strong> ระบบจึงซ่อนแบบฟอร์มลงทะเบียนสำหรับพิมพ์ (ข้อมูลยังคงค้นหาได้ตามปกติ และขึ้นว่า &ldquo;ยกเลิก&rdquo; เป็นตัวสีแดงใน Google Sheets)
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-4 text-left text-xs space-y-2">
+                        <div className="flex justify-between gap-4">
+                          <span className="text-slate-500">หมายเลขการจอง:</span>
+                          <span className="font-mono-tabular font-bold text-slate-900">
+                            {guest.bookingRef || '—'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <span className="text-slate-500">ชื่อผู้เข้าพัก:</span>
+                          <span className="font-semibold text-slate-900">
+                            {guest.guestName || '—'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <span className="text-slate-500">ห้องพัก / OTA:</span>
+                          <span className="font-mono-tabular text-slate-900">
+                            {guest.roomNumber || '—'} · {guest.otaChannel || '—'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <span className="text-slate-500">วันเข้าพัก:</span>
+                          <span className="font-mono-tabular text-slate-900">
+                            {formatDisplayDate(guest.checkInDate)} →{' '}
+                            {formatDisplayDate(guest.checkOutDate)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-4 border-t border-rose-200 pt-2">
+                          <span className="text-slate-500">สถานะการจอง:</span>
+                          <span className="font-bold text-rose-600">Cancel (ยกเลิก)</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 ) : (
                   <PrintableRegistrationCard
                     guest={guest}
@@ -1279,6 +1578,61 @@ export default function App() {
         isBusy={isSavingToSheet}
         onConfirm={handleConfirmSaveToSheet}
         onCancel={() => setConfirmSaveOpen(false)}
+      />
+
+      {/* Explicit Confirmation Modal Before Marking Cancel / Restore in Google Sheets */}
+      <ConfirmDialog
+        open={Boolean(confirmCancelAction)}
+        tone={confirmCancelAction?.cancelled ? 'danger' : 'default'}
+        title={
+          confirmCancelAction?.cancelled
+            ? `ยืนยันยกเลิกการจองแถวที่ ${confirmCancelAction.rowNumber} ใน Google Sheets?`
+            : `ยืนยันคืนสถานะปกติแถวที่ ${confirmCancelAction?.rowNumber} ใน Google Sheets?`
+        }
+        description={
+          confirmCancelAction?.cancelled
+            ? 'ระบบจะไม่ลบแถวข้อมูลนี้ แต่จะเขียนคำว่า "ยกเลิก" เป็นตัวอักษรสีแดงลงใน Google Sheets และไม่แสดงรายการนี้ในหน้าปริ้น Registration Card'
+            : 'ระบบจะล้างสถานะ "ยกเลิก" ใน Google Sheets เพื่อให้รายการนี้กลับมาใช้งานและพิมพ์ Registration Card ได้ตามปกติ'
+        }
+        details={
+          confirmCancelAction
+            ? [
+                {
+                  label: 'หมายเลขการจอง',
+                  value: confirmCancelAction.bookingRef || '—',
+                },
+                {
+                  label: 'ชื่อผู้เข้าพัก',
+                  value: confirmCancelAction.guestName || '—',
+                },
+                {
+                  label: 'ห้องพัก',
+                  value: confirmCancelAction.roomNumber || '—',
+                },
+                {
+                  label: 'วันเข้าพัก',
+                  value: `${formatDisplayDate(
+                    confirmCancelAction.checkInDate
+                  )} → ${formatDisplayDate(confirmCancelAction.checkOutDate)}`,
+                },
+                {
+                  label: 'ผลใน Google Sheets',
+                  value: confirmCancelAction.cancelled
+                    ? 'บันทึก "ยกเลิก" ตัวสีแดง (ไม่ลบข้อมูล)'
+                    : 'คืนสถานะปกติ',
+                },
+              ]
+            : undefined
+        }
+        confirmLabel={
+          confirmCancelAction?.cancelled
+            ? 'ยืนยันยกเลิกการจอง (Cancel)'
+            : 'ยืนยันคืนสถานะปกติ'
+        }
+        cancelLabel="ปิดหน้าต่าง"
+        isBusy={isUpdatingCancelStatus}
+        onConfirm={handleConfirmCancelStatus}
+        onCancel={() => setConfirmCancelAction(null)}
       />
 
       {/* Print Fallback Modal when Embedded Preview Blocks window.print() */}

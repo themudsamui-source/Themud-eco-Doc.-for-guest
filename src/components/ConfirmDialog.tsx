@@ -8,6 +8,7 @@ interface ConfirmDialogProps {
   details?: Array<{ label: string; value: string }>;
   confirmLabel: string;
   cancelLabel?: string;
+  tone?: 'default' | 'danger';
   isBusy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -20,11 +21,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   details,
   confirmLabel,
   cancelLabel = 'ยกเลิก',
+  tone = 'default',
   isBusy = false,
   onConfirm,
   onCancel,
 }) => {
   if (!open) return null;
+
+  const isDanger = tone === 'danger';
 
   return (
     <div
@@ -36,7 +40,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+            <div
+              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
+                isDanger
+                  ? 'bg-rose-50 text-rose-600 border-rose-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+            >
               <AlertCircle className="h-5 w-5" />
             </div>
             <div>
@@ -90,7 +100,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={isBusy}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+            className={`rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-50 whitespace-nowrap ${
+              isDanger
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-slate-900 hover:bg-slate-800'
+            }`}
           >
             {isBusy ? 'กำลังดำเนินการ...' : confirmLabel}
           </button>

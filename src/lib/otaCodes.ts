@@ -6,7 +6,7 @@ import {
   SheetColumnMapping,
   SheetDataState,
 } from '../types/registration';
-import { normalizeSheetDate } from './googleSheets';
+import { isSheetRowCancelled, normalizeSheetDate } from './googleSheets';
 
 export const DEFAULT_OTA_PREFIX_RULES: OtaPrefixRule[] = [
   {
@@ -123,6 +123,9 @@ export function extractDailySheetRowsFromSheetData(
   const checkOuts: DailyCheckOutRow[] = [];
 
   sheetData.rows.forEach((row, idx) => {
+    if (isSheetRowCancelled(row, sheetData.headers, mapping)) {
+      return;
+    }
     const checkInDate = normalizeSheetDate(getCell(row, 'checkInDate'));
     const checkOutDate = normalizeSheetDate(getCell(row, 'checkOutDate'));
     const room = getCell(row, 'roomNumber');

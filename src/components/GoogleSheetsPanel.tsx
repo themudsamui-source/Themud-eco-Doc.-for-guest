@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  Ban,
   Calendar,
   ChevronDown,
   ChevronUp,
@@ -21,7 +22,7 @@ import {
   SheetColumnMapping,
   SheetDataState,
 } from '../types/registration';
-import { normalizeSheetDate } from '../lib/googleSheets';
+import { isSheetRowCancelled, normalizeSheetDate } from '../lib/googleSheets';
 import { getTodayISO } from '../lib/defaults';
 
 interface GoogleSheetsPanelProps {
@@ -46,6 +47,8 @@ interface GoogleSheetsPanelProps {
   selectedBatchIndices: number[];
   onChangeBatchIndices: (indices: number[]) => void;
   onBatchPrint: (indices: number[]) => void;
+  onRequestCancelRow?: (rowIndexZeroBased: number) => void;
+  onRequestRestoreRow?: (rowIndexZeroBased: number) => void;
 }
 
 const MAPPING_LABELS: Array<{ key: MappedFieldKey; label: string }> = [
@@ -62,6 +65,7 @@ const MAPPING_LABELS: Array<{ key: MappedFieldKey; label: string }> = [
   { key: 'otaChannel', label: 'ชื่อ OTA (Channel)' },
   { key: 'bookingRef', label: 'รหัสการจอง (Booking Ref)' },
   { key: 'paymentStatus', label: 'สถานะการชำระเงิน' },
+  { key: 'bookingStatus', label: 'สถานะการจอง (Cancel)' },
   { key: 'idOrPassport', label: 'บัตรประชาชน / พาสปอร์ต' },
   { key: 'roomType', label: 'ประเภทห้องพัก' },
   { key: 'registrationNo', label: 'เลขที่ใบลงทะเบียน' },
@@ -90,6 +94,8 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
   selectedBatchIndices,
   onChangeBatchIndices,
   onBatchPrint,
+  onRequestCancelRow,
+  onRequestRestoreRow,
 }) => {
   const [urlInput, setUrlInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -123,14 +129,21 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
       });
   }, [sheetData, searchQuery, checkInFilter, mapping]);
 
+  const activeFilteredRows = useMemo(() => {
+    if (!sheetData) return [];
+    return filteredRows.filter(
+      ({ row }) => !isSheetRowCancelled(row, sheetData.headers, mapping)
+    );
+  }, [filteredRows, sheetData, mapping]);
+
   const filteredIndexSet = useMemo(
-    () => new Set(filteredRows.map((item) => item.idx)),
-    [filteredRows]
+    () => new Set(activeFilteredRows.map((item) => item.idx)),
+    [activeFilteredRows]
   );
 
   const allFilteredSelected =
-    filteredRows.length > 0 &&
-    filteredRows.every((item) => selectedBatchIndices.includes(item.idx));
+    activeFilteredRows.length > 0 &&
+    activeFilteredRows.every((item) => selectedBatchIndices.includes(item.idx));
 
   const toggleRowCheckbox = (idx: number) => {
     if (selectedBatchIndices.includes(idx)) {
@@ -148,7 +161,7 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
     } else {
       const merged = new Set([
         ...selectedBatchIndices,
-        ...filteredRows.map((item) => item.idx),
+        ...activeFilteredRows.map((item) => item.idx),
       ]);
       onChangeBatchIndices(Array.from(merged).sort((a, b) => a - b));
     }
@@ -477,7 +490,7 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ค้นหาชื่อ / ห้อง / OTA"
+                    placeholder="ค้นหาเลขการจอง / ชื่อ / ห้อง / OTA"
                     className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
                   />
                 </div>
@@ -549,36 +562,63 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                     const name =
                       getCell(row, 'guestName') || row[0] || `แถวที่ ${sheetRowNumber}`;
                     const room = getCell(row, 'roomNumber');
+                    const bookingRef = getCell(row, 'bookingRef');
                     const checkIn = getCell(row, 'checkInDate');
                     const checkOut = getCell(row, 'checkOutDate');
                     const ota = getCell(row, 'otaChannel');
                     const rate = getCell(row, 'roomRate');
+                    const isCancelled = isSheetRowCancelled(
+                      row,
+                      sheetData.headers,
+                      mapping
+                    );
                     const isSelected = selectedRowNumber === sheetRowNumber;
-                    const isChecked = selectedBatchIndices.includes(idx);
+                    const isChecked = !isCancelled && selectedBatchIndices.includes(idx);
 
                     return (
                       <div
                         key={sheetRowNumber}
                         className={`flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs transition-colors ${
-                          isChecked || isSelected ? 'bg-slate-100/80' : 'hover:bg-slate-50'
+                          isCancelled
+                            ? 'bg-rose-50/70'
+                            : isChecked || isSelected
+                            ? 'bg-slate-100/80'
+                            : 'hover:bg-slate-50'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={isChecked}
-                          onChange={() => toggleRowCheckbox(idx)}
+                          disabled={isCancelled}
+                          onChange={() => {
+                            if (!isCancelled) toggleRowCheckbox(idx);
+                          }}
+                          title={
+                            isCancelled
+                              ? 'การจองนี้ถูกยกเลิกแล้ว ไม่สามารถพิมพ์ Registration Card'
+                              : `เลือก ${name}`
+                          }
                           aria-label={`เลือก ${name}`}
-                          className="h-4 w-4 shrink-0 rounded border-slate-300 accent-slate-900 cursor-pointer"
+                          className="h-4 w-4 shrink-0 rounded border-slate-300 accent-slate-900 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                         />
 
                         <div
-                          onClick={() => toggleRowCheckbox(idx)}
-                          className="min-w-0 flex-1 cursor-pointer"
+                          onClick={() => {
+                            if (!isCancelled) toggleRowCheckbox(idx);
+                          }}
+                          className={`min-w-0 flex-1 ${
+                            isCancelled ? 'cursor-default' : 'cursor-pointer'
+                          }`}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-slate-900 truncate">
                               {name}
                             </span>
+                            {isCancelled && (
+                              <span className="rounded border border-rose-300 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 shrink-0">
+                                Cancel
+                              </span>
+                            )}
                             {room && (
                               <span className="font-mono-tabular text-[11px] text-slate-600 shrink-0">
                                 · ห้อง {room}
@@ -586,6 +626,11 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                             )}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 font-mono-tabular">
+                            {bookingRef && (
+                              <span className="font-semibold text-slate-700">
+                                #{bookingRef}
+                              </span>
+                            )}
                             {(checkIn || checkOut) && (
                               <span>
                                 {checkIn || '—'} → {checkOut || '—'}
@@ -596,17 +641,49 @@ export const GoogleSheetsPanel: React.FC<GoogleSheetsPanelProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onSelectGuestRow(idx)}
-                          className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                            isSelected
-                              ? 'bg-slate-900 text-white'
-                              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          {isSelected ? 'กำลังแสดง' : 'โหลดลงฟอร์ม'}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isCancelled ? (
+                            onRequestRestoreRow && (
+                              <button
+                                type="button"
+                                onClick={() => onRequestRestoreRow(idx)}
+                                className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700 whitespace-nowrap"
+                                title="กดเพื่อกู้คืนสถานะการจอง"
+                              >
+                                <Ban className="h-3 w-3" />
+                                ยกเลิกแล้ว
+                              </button>
+                            )
+                          ) : (
+                            onRequestCancelRow && (
+                              <button
+                                type="button"
+                                onClick={() => onRequestCancelRow(idx)}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white transition-colors whitespace-nowrap"
+                                title="ระบุการจองนี้ว่ายกเลิก (บันทึกตัวสีแดงใน Google Sheet)"
+                              >
+                                <Ban className="h-3 w-3" />
+                                ยกเลิก
+                              </button>
+                            )
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectGuestRow(idx)}
+                            className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                              isSelected
+                                ? 'bg-slate-900 text-white'
+                                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {isSelected
+                              ? 'กำลังแสดง'
+                              : isCancelled
+                              ? 'ดูข้อมูล'
+                              : 'โหลดลงฟอร์ม'}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

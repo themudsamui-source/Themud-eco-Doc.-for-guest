@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Ban,
   PenTool,
   Plus,
   RotateCcw,
@@ -17,6 +18,7 @@ import {
   PAYMENT_STATUS_PRESETS,
   ROOM_TYPE_PRESETS,
 } from '../lib/defaults';
+import { isBookingCancelledStatus } from '../lib/googleSheets';
 
 interface GuestEditorPanelProps {
   guest: GuestRegistration;
@@ -26,6 +28,8 @@ interface GuestEditorPanelProps {
   onOpenSignaturePad: () => void;
   isSheetConnected: boolean;
   onRequestSaveToSheet: () => void;
+  onRequestCancelCurrentGuest?: () => void;
+  onRequestRestoreCurrentGuest?: () => void;
   onOpenHotelSection?: (sectionId: string) => void;
 }
 
@@ -37,10 +41,13 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
   onOpenSignaturePad,
   isSheetConnected,
   onRequestSaveToSheet,
+  onRequestCancelCurrentGuest,
+  onRequestRestoreCurrentGuest,
   onOpenHotelSection,
 }) => {
   const isConfirmation = documentMode === 'confirmation';
   const isInvoice = documentMode === 'invoice';
+  const isCancelled = isBookingCancelledStatus(guest.bookingStatus);
   const nights = calculateNights(guest.checkInDate, guest.checkOutDate);
 
   const updateField = <K extends keyof GuestRegistration>(
@@ -117,8 +124,41 @@ export const GuestEditorPanel: React.FC<GuestEditorPanelProps> = ({
               {guest.rowNumber ? 'อัปเดตลง Sheet' : 'บันทึกลง Sheet'}
             </button>
           )}
+          {guest.rowNumber && !isCancelled && onRequestCancelCurrentGuest && (
+            <button
+              type="button"
+              onClick={onRequestCancelCurrentGuest}
+              className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap shrink-0"
+            >
+              <Ban className="h-3.5 w-3.5" />
+              ยกเลิกการจอง
+            </button>
+          )}
         </div>
       </div>
+
+      {isCancelled && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-3">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-rose-600">
+              สถานะการจอง: Cancel (ยกเลิกแล้ว)
+            </p>
+            <p className="text-[11px] text-rose-700">
+              รายการนี้ถูกยกเลิกแล้ว จึงไม่แสดงในหน้าปริ้น Registration Card (ข้อมูลยังค้นหาได้ตามปกติ)
+            </p>
+          </div>
+          {onRequestRestoreCurrentGuest && (
+            <button
+              type="button"
+              onClick={onRequestRestoreCurrentGuest}
+              className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap"
+            >
+              <Ban className="h-3.5 w-3.5" />
+              ยกเลิกแล้ว (กดเพื่อคืนสถานะ)
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Section 1: Guest Identity & Contact */}
       <section className="space-y-4">

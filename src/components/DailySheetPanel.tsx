@@ -200,7 +200,7 @@ export const DailySheetPanel: React.FC<DailySheetPanelProps> = ({
             ตาราง Check-In / Check-Out ประจำวัน
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            ดึงข้อมูลผู้เข้าพักและผู้เช็คเอาท์จาก Google Sheets ตามวันที่เลือก พร้อมแปลงรหัส OTA อัตโนมัติ
+            ดึงเฉพาะการจองสถานะปกติ (ไม่รวมรายการที่ยกเลิก / Cancel) จาก Google Sheets ตามวันที่เลือก พร้อมแปลงรหัส OTA อัตโนมัติ
           </p>
         </div>
         <button

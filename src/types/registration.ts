@@ -69,6 +69,7 @@ export interface GuestRegistration {
   specialRequests: string;
   signatureDataUrl: string;
   signedDate: string;
+  bookingStatus?: string;
   invoiceNo?: string;
   invoiceDueDate?: string;
   invoiceItems?: InvoiceLineItem[];
@@ -173,6 +174,7 @@ export type MappedFieldKey =
   | 'otaChannel'
   | 'bookingRef'
   | 'paymentStatus'
+  | 'bookingStatus'
   | 'specialRequests'
   | 'idOrPassport';
 

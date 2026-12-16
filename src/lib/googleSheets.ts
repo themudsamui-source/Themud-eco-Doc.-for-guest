@@ -25,6 +25,7 @@ export const STANDARD_SHEET_HEADERS = [
   'OTA Channel',
   'Booking Ref',
   'Payment Status',
+  'Booking Status',
   'Special Requests',
   'Updated At',
 ];
@@ -46,6 +47,7 @@ export const EMPTY_MAPPING: SheetColumnMapping = {
   otaChannel: '',
   bookingRef: '',
   paymentStatus: '',
+  bookingStatus: '',
   specialRequests: '',
 };
 
@@ -300,10 +302,56 @@ const FIELD_KEYWORDS: Record<MappedFieldKey, string[]> = {
   roomRate: ['room rate', 'rate', 'price', 'amount', 'total', 'ค่าห้อง', 'ราคา'],
   currency: ['currency', 'สกุลเงิน'],
   otaChannel: ['ota', 'channel', 'source', 'agency', 'platform', 'ช่องทาง'],
-  bookingRef: ['booking ref', 'booking id', 'confirmation', 'รหัสการจอง', 'เลขที่จอง'],
-  paymentStatus: ['payment', 'status', 'สถานะการชำระ', 'การชำระเงิน'],
+  bookingRef: ['booking ref', 'booking id', 'confirmation', 'รหัสการจอง', 'เลขที่จอง', 'หมายเลขการจอง'],
+  paymentStatus: ['payment status', 'payment', 'สถานะการชำระ', 'การชำระเงิน'],
+  bookingStatus: ['booking status', 'สถานะการจอง', 'สถานะบุ๊คกิ้ง', 'status', 'สถานะ'],
   specialRequests: ['special request', 'note', 'remark', 'comment', 'หมายเหตุ', 'คำขอพิเศษ'],
 };
+
+export function isBookingCancelledStatus(rawStatus?: string): boolean {
+  const normalized = String(rawStatus || '').trim().toLowerCase();
+  if (!normalized) return false;
+  if (
+    normalized.includes('ไม่ยกเลิก') ||
+    /\b(free\s+cancel|cannot\s+cancel|non[- ]?cancel)\b/i.test(normalized)
+  ) {
+    return false;
+  }
+  return (
+    normalized.includes('ยกเลิก') ||
+    /\b(cancel|cancelled|canceled|cancle)\b/i.test(normalized)
+  );
+}
+
+export function isSheetRowCancelled(
+  row: string[],
+  headers: string[],
+  mapping: SheetColumnMapping
+): boolean {
+  const checkCol = (colName?: string): boolean => {
+    if (!colName) return false;
+    const idx = headers.indexOf(colName);
+    if (idx === -1) return false;
+    return isBookingCancelledStatus(row[idx]);
+  };
+  if (checkCol(mapping.bookingStatus)) return true;
+  if (checkCol(mapping.paymentStatus)) return true;
+
+  // Fallback: check any unmapped status column (e.g. "สถานะการจอง", "Booking Status", "Status")
+  for (let i = 0; i < headers.length; i += 1) {
+    const h = headers[i].toLowerCase().trim();
+    if (
+      h === 'booking status' ||
+      h === 'สถานะการจอง' ||
+      h === 'สถานะบุ๊คกิ้ง' ||
+      h === 'status' ||
+      h === 'สถานะ'
+    ) {
+      if (isBookingCancelledStatus(row[i])) return true;
+    }
+  }
+  return false;
+}
 
 export function inferColumnMapping(headers: string[]): SheetColumnMapping {
   const mapping: SheetColumnMapping = { ...EMPTY_MAPPING };
@@ -363,6 +411,9 @@ export function rowToGuestRegistration(
     otaChannel: getVal('otaChannel') || fallbackDefaults.otaChannel,
     bookingRef: getVal('bookingRef') || '',
     paymentStatus: getVal('paymentStatus') || fallbackDefaults.paymentStatus,
+    bookingStatus:
+      getVal('bookingStatus') ||
+      (isBookingCancelledStatus(getVal('paymentStatus')) ? 'ยกเลิก' : ''),
     specialRequests: getVal('specialRequests') || '',
     signatureDataUrl: '',
   };
@@ -435,6 +486,7 @@ function buildRowArray(
   setField('otaChannel', guest.otaChannel);
   setField('bookingRef', guest.bookingRef);
   setField('paymentStatus', guest.paymentStatus);
+  setField('bookingStatus', guest.bookingStatus || '');
   setField('specialRequests', guest.specialRequests);
 
   const updatedIdx = effectiveHeaders.findIndex((h) =>
@@ -529,4 +581,121 @@ function columnNumberToLetter(col: number): string {
     temp = Math.floor((temp - 1) / 26);
   }
   return letter || 'A';
+}
+
+export async function updateBookingCancelStatusInSheet(params: {
+  accessToken: string;
+  spreadsheetId: string;
+  tabName: string;
+  tabSheetId: number;
+  rowNumber: number;
+  headers: string[];
+  mapping: SheetColumnMapping;
+  cancelled: boolean;
+}): Promise<{ statusHeaderName: string }> {
+  const {
+    accessToken,
+    spreadsheetId,
+    tabName,
+    tabSheetId,
+    rowNumber,
+    headers,
+    mapping,
+    cancelled,
+  } = params;
+
+  let statusHeaderName = mapping.bookingStatus;
+  let colIdxZeroBased = statusHeaderName ? headers.indexOf(statusHeaderName) : -1;
+
+  if (colIdxZeroBased === -1) {
+    const inferredIdx = headers.findIndex((h) => {
+      const low = h.toLowerCase().trim();
+      return (
+        low === 'booking status' ||
+        low === 'สถานะการจอง' ||
+        low === 'สถานะบุ๊คกิ้ง'
+      );
+    });
+    if (inferredIdx !== -1) {
+      colIdxZeroBased = inferredIdx;
+      statusHeaderName = headers[inferredIdx];
+    }
+  }
+
+  // If no booking status column exists yet, add "สถานะการจอง" in the next column
+  if (colIdxZeroBased === -1) {
+    colIdxZeroBased = headers.length;
+    statusHeaderName = 'สถานะการจอง';
+    const colLetter = columnNumberToLetter(colIdxZeroBased + 1);
+    const headerRange = encodeURIComponent(
+      escapeSheetRange(tabName, `${colLetter}1`)
+    );
+    await sheetsFetch(
+      `${SHEETS_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${headerRange}?valueInputOption=USER_ENTERED`,
+      accessToken,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [[statusHeaderName]] }),
+      }
+    );
+  }
+
+  const colLetter = columnNumberToLetter(colIdxZeroBased + 1);
+  const cellRange = encodeURIComponent(
+    escapeSheetRange(tabName, `${colLetter}${rowNumber}`)
+  );
+
+  await sheetsFetch(
+    `${SHEETS_BASE}/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${cellRange}?valueInputOption=USER_ENTERED`,
+    accessToken,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        values: [[cancelled ? 'ยกเลิก' : '']],
+      }),
+    }
+  );
+
+  await sheetsFetch(
+    `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            repeatCell: {
+              range: {
+                sheetId: tabSheetId,
+                startRowIndex: rowNumber - 1,
+                endRowIndex: rowNumber,
+                startColumnIndex: colIdxZeroBased,
+                endColumnIndex: colIdxZeroBased + 1,
+              },
+              cell: {
+                userEnteredFormat: {
+                  textFormat: cancelled
+                    ? {
+                        foregroundColor: { red: 0.85, green: 0.11, blue: 0.11 },
+                        bold: true,
+                      }
+                    : {
+                        foregroundColor: { red: 0.06, green: 0.09, blue: 0.16 },
+                        bold: false,
+                      },
+                },
+              },
+              fields: 'userEnteredFormat.textFormat(foregroundColor,bold)',
+            },
+          },
+        ],
+      }),
+    }
+  );
+
+  return { statusHeaderName };
 }
